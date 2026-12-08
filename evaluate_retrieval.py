@@ -133,7 +133,6 @@ def aggregate_metrics(evaluations):
     }
 
 
-
 def normalize_chunk_text(text):
     """Normalize text only for exact duplicate comparison."""
     return " ".join(str(text).split()).casefold()
@@ -150,6 +149,8 @@ def retrieval_diagnostics(retrieved):
 
     for item in retrieved:
         normalized = normalize_chunk_text(item.get("text", ""))
+        if not normalized:
+            continue
         if normalized in normalized_texts:
             duplicate_ranks.append((normalized_texts[normalized], item["rank"]))
         else:
@@ -161,6 +162,7 @@ def retrieval_diagnostics(retrieved):
         "has_exact_duplicate_text": bool(duplicate_ranks),
         "duplicate_rank_pairs": duplicate_ranks,
     }
+
 
 def print_report(evaluations, metrics, top_k):
     for evaluation in evaluations:
