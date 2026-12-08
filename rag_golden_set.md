@@ -1,6 +1,8 @@
 
 # RAG Golden Set
 
+The machine-readable retrieval evaluation dataset is maintained in [`golden_set.json`](golden_set.json). This Markdown file remains the human-readable reference.
+
 ## Test 001 — FidoNet Overview
 
 **Question:**
