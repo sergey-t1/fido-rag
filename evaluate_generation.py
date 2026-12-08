@@ -17,12 +17,17 @@ def load_generation_golden_set(path=GOLDEN_SET_PATH):
     if not isinstance(cases, list):
         raise ValueError("Generation Golden Set must contain a list of test cases.")
 
-    required = {"id", "question", "expected_facts", "answerable"}
+    required = {
+        "id", "question", "expected_facts", "expected_source",
+        "expected_pages", "answerable",
+    }
     for position, case in enumerate(cases, start=1):
         if not isinstance(case, dict) or not required.issubset(case):
             raise ValueError(f"Generation case {position} is missing required fields.")
         if not isinstance(case["expected_facts"], list):
             raise ValueError(f"Generation case {case.get('id')} expected_facts must be a list.")
+        if not isinstance(case["expected_pages"], list):
+            raise ValueError(f"Generation case {case.get('id')} expected_pages must be a list.")
         if not isinstance(case["answerable"], bool):
             raise ValueError(f"Generation case {case.get('id')} answerable must be boolean.")
     return cases
@@ -66,6 +71,15 @@ def print_report(evaluations, top_k):
             print(f"Expected pages: {', '.join(map(str, expected_pages))}")
 
         print(f"Retrieved chunks: {len(evaluation['retrieved'])}")
+        for rank, result in enumerate(evaluation["retrieved"], start=1):
+            chunk = result["chunk"]
+            metadata = chunk["metadata"]
+            print(
+                f"  Rank {rank}: {metadata.get('source')} / "
+                f"page {metadata.get('page')} (score={result.get('score', 0.0):.6f})"
+            )
+            print(f"    {chunk.get('text', '')}")
+
         print("Generated answer:")
         print(evaluation["answer"])
         print("Citation validation:")
