@@ -42,6 +42,8 @@ class GenerationEvaluationTests(unittest.TestCase):
         search.assert_called_once()
         generate.assert_called_once_with(make_case()["question"], [make_result()])
         self.assertTrue(evaluations[0]["citation_validation"]["passed"])
+        self.assertFalse(evaluations[0]["abstained"])
+        self.assertTrue(evaluations[0]["abstention_match"])
 
     def test_unanswerable_case_still_runs_generation_for_abstention_check(self):
         search = Mock(return_value=[make_result()])
@@ -56,12 +58,29 @@ class GenerationEvaluationTests(unittest.TestCase):
         generate.assert_called_once()
         self.assertFalse(evaluations[0]["citation_validation"]["missing"])
         self.assertEqual(evaluations[0]["answer"], generate.return_value)
+        self.assertTrue(evaluations[0]["abstained"])
+        self.assertTrue(evaluations[0]["abstention_match"])
+
+    def test_unanswerable_case_flags_failure_to_abstain(self):
+        evaluation = evaluate_generation.evaluate_cases(
+            [make_case(answerable=False)],
+            object(),
+            [],
+            Mock(return_value=[make_result()]),
+            Mock(return_value="The zone identifies a geographic area."),
+            top_k=3,
+        )[0]
+
+        self.assertFalse(evaluation["abstained"])
+        self.assertFalse(evaluation["abstention_match"])
 
     def test_report_includes_retrieved_context_and_manual_review_boundary(self):
         evaluation = {
             "test_case": make_case(),
             "retrieved": [make_result()],
             "answer": "A broad geographic area.\nSource: book.pdf\nPage: 63",
+            "abstained": False,
+            "abstention_match": True,
             "citation_validation": {
                 "citations": [{"source": "book.pdf", "page": 63, "supported": True}],
                 "missing": False,
@@ -81,6 +100,7 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertIn("book.pdf / page 63", report)
         self.assertIn("The zone represents a vast geographic area.", report)
         self.assertIn("Passed: Yes", report)
+        self.assertIn("Expected abstention behavior matched: Yes", report)
 
     def test_golden_set_loader_validates_and_loads_cases(self):
         payload = {"test_cases": [make_case(), make_case(answerable=False)]}
