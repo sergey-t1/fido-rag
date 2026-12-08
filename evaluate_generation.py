@@ -2,11 +2,23 @@
 
 import json
 from pathlib import Path
+import re
 
 from citation_validation import validate_citations
 
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "generation_golden_set.json"
+_ABSTENTION_PATTERN = re.compile(
+    r"\b(?:i do not have enough information|"
+    r"the provided context does not contain|"
+    r"cannot answer from the provided context|"
+    r"not enough information in the provided documents)\b",
+    re.IGNORECASE,
+)
+
+
+def is_abstention(answer):
+    return bool(_ABSTENTION_PATTERN.search(answer or ""))
 
 
 def load_generation_golden_set(path=GOLDEN_SET_PATH):
@@ -39,10 +51,13 @@ def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k):
         results = search_fn(case["question"], index, chunks, top_k=top_k)
         answer = generate_fn(case["question"], results)
         citations = validate_citations(answer, results)
+        abstained = is_abstention(answer)
         evaluations.append({
             "test_case": case,
             "retrieved": results,
             "answer": answer,
+            "abstained": abstained,
+            "abstention_match": abstained == (not case["answerable"]),
             "citation_validation": citations,
         })
     return evaluations
@@ -52,6 +67,7 @@ def print_report(evaluations, top_k):
     print(f"Generation Evaluation (retrieval K={top_k})")
     print("Factual correctness and completeness require manual review.")
     print("Citation validation checks traceability only; it does not prove correctness.")
+    print("Abstention matching is a phrase-based signal, not a semantic correctness score.")
 
     for evaluation in evaluations:
         case = evaluation["test_case"]
@@ -59,6 +75,8 @@ def print_report(evaluations, top_k):
         print("\n" + "=" * 72)
         print(f"Question ID: {case['id']}")
         print(f"Answerable: {'Yes' if case['answerable'] else 'No'}")
+        print(f"Abstention detected: {'Yes' if evaluation['abstained'] else 'No'}")
+        print(f"Expected abstention behavior matched: {'Yes' if evaluation['abstention_match'] else 'No'}")
         print(f"Question: {case['question']}")
         print("Expected facts for manual review:")
         for fact in case["expected_facts"]:
