@@ -10,8 +10,23 @@ OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 GENERATION_MODEL = "qwen2.5:3b"
 TOP_K = 3
 
+SYSTEM_PROMPT = """You are a FidoNet documentation assistant.
+Answer the user's question exclusively from the retrieved document context.
 
-def generate_answer(question, results):
+Rules:
+1. Use only information explicitly supported by the retrieved context. Do not use outside knowledge or invent missing facts.
+2. If the context does not support an answer, explicitly say: "I do not have enough information in the provided documents to answer this question."
+3. Preserve technical terminology, names, numeric values, and exact address formats as written in the source. Do not replace or reinterpret technical terms.
+4. Be concise and answer every material part of the question that the context supports.
+5. Cite document-based claims using the exact source filename and original PDF page from the retrieved context.
+6. Use this citation format, on separate lines:
+Source: filename.pdf
+Page: 63
+7. Never cite a source or page that is not present in the retrieved context.
+"""
+
+
+def build_context(results):
     context_parts = []
 
     for result in results:
@@ -24,34 +39,27 @@ def generate_answer(question, results):
             f"Content:\n{chunk['text']}"
         )
 
-    context = "\n\n---\n\n".join(context_parts)
+    return "\n\n---\n\n".join(context_parts)
 
-    system_prompt = """You are a corporate AI Knowledge Assistant.
-Answer the user's questions exclusively based on the provided context.
 
-Rules:
-1. Do not invent facts or use external knowledge.
-2. If the answer is not available in the context, clearly state that you do not have enough information to answer.
-3. Always respond in English, regardless of the language of the user's question.
-4. Be concise, specific, and avoid unnecessary information.
-5. When using information from a document, always cite its source and page number.
-"""
+def generate_answer(question, results):
+    context = build_context(results)
 
-    user_prompt = f"""Context from documents:
+    user_prompt = f"""Retrieved document context:
 
-{context}
+{context if context else "[No document context was retrieved.]"}
 
 User question:
 {question}
 
-Answer the question using only the provided context. Include the source and page number."""
+Answer using only the retrieved context. Cite the exact source filename and original PDF page for document-based claims."""
 
     response = requests.post(
         OLLAMA_CHAT_URL,
         json={
             "model": GENERATION_MODEL,
             "messages": [
-                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
             "stream": False,
