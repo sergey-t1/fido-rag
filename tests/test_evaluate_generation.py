@@ -1,0 +1,82 @@
+import io
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import Mock
+
+import evaluate_generation
+
+
+def make_case(answerable=True):
+    return {
+        "id": "case_001",
+        "question": "What does the zone identify?",
+        "expected_facts": ["A broad geographic area."],
+        "expected_source": "book.pdf",
+        "expected_pages": [63],
+        "answerable": answerable,
+    }
+
+
+def make_result():
+    return {
+        "score": 0.9,
+        "chunk": {
+            "text": "The zone represents a vast geographic area.",
+            "metadata": {"source": "book.pdf", "page": 63},
+        },
+    }
+
+
+class GenerationEvaluationTests(unittest.TestCase):
+    def test_answerable_case_runs_retrieval_and_generation(self):
+        search = Mock(return_value=[make_result()])
+        generate = Mock(return_value="A broad geographic area.\nSource: book.pdf\nPage: 63")
+
+        evaluations = evaluate_generation.evaluate_cases(
+            [make_case()], object(), [], search, generate, top_k=3
+        )
+
+        search.assert_called_once()
+        generate.assert_called_once_with(make_case()["question"], [make_result()])
+        self.assertTrue(evaluations[0]["citation_validation"]["passed"])
+
+    def test_unanswerable_case_still_runs_generation_for_abstention_check(self):
+        search = Mock(return_value=[make_result()])
+        generate = Mock(
+            return_value="I do not have enough information in the provided documents to answer this question."
+        )
+
+        evaluations = evaluate_generation.evaluate_cases(
+            [make_case(answerable=False)], object(), [], search, generate, top_k=3
+        )
+
+        generate.assert_called_once()
+        self.assertFalse(evaluations[0]["citation_validation"]["missing"])
+        self.assertEqual(evaluations[0]["answer"], generate.return_value)
+
+    def test_report_separates_citation_checks_from_manual_fact_review(self):
+        evaluation = {
+            "test_case": make_case(),
+            "retrieved": [make_result()],
+            "answer": "A broad geographic area.\nSource: book.pdf\nPage: 63",
+            "citation_validation": {
+                "citations": [{"source": "book.pdf", "page": 63, "supported": True}],
+                "missing": False,
+                "malformed": False,
+                "unsupported": [],
+                "passed": True,
+            },
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            evaluate_generation.print_report([evaluation], top_k=3)
+
+        report = output.getvalue()
+        self.assertIn("Factual correctness and completeness require manual review.", report)
+        self.assertIn("Citation validation:", report)
+        self.assertIn("Expected facts for manual review:", report)
+        self.assertIn("Passed: Yes", report)
+
+
+if __name__ == "__main__":
+    unittest.main()
