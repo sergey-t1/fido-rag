@@ -129,5 +129,93 @@ class EvaluationHarnessTests(unittest.TestCase):
         self.assertEqual(metrics["mrr"], 0.75)
 
 
+
+class RetrievalDiagnosticsTests(unittest.TestCase):
+    def test_report_includes_chunk_id_token_count_and_full_text(self):
+        import io
+        from contextlib import redirect_stdout
+
+        case = make_case()
+        result = make_result()
+        result["chunk"].update({
+            "id": "book-p63-c2",
+            "text": "Zone, Net, and Node identify a FidoNet address.",
+            "metadata": {
+                "source": "book.pdf",
+                "page": 63,
+                "token_count": 12,
+            },
+        })
+        evaluation = evaluate_retrieval.score_case(case, [result])
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            evaluate_retrieval.print_report(
+                [evaluation],
+                evaluate_retrieval.aggregate_metrics([evaluation]),
+                top_k=3,
+            )
+
+        report = output.getvalue()
+        self.assertIn("Chunk ID: book-p63-c2", report)
+        self.assertIn("Token count: 12", report)
+        self.assertIn("Zone, Net, and Node identify a FidoNet address.", report)
+
+    def test_unique_source_page_combinations_are_counted(self):
+        retrieved = [
+            {"rank": 1, "source": "book.pdf", "page": 63, "text": "A"},
+            {"rank": 2, "source": "book.pdf", "page": 63, "text": "B"},
+            {"rank": 3, "source": "book.pdf", "page": 69, "text": "C"},
+            {"rank": 4, "source": "other.pdf", "page": 63, "text": "D"},
+        ]
+
+        diagnostics = evaluate_retrieval.retrieval_diagnostics(retrieved)
+
+        self.assertEqual(diagnostics["retrieved_count"], 4)
+        self.assertEqual(diagnostics["unique_source_pages"], 3)
+
+    def test_exact_duplicates_are_detected_after_normalization(self):
+        retrieved = [
+            {"rank": 1, "text": "  FidoNet   uses\n nodes.  "},
+            {"rank": 2, "text": "fidonet uses nodes."},
+        ]
+
+        diagnostics = evaluate_retrieval.retrieval_diagnostics(retrieved)
+
+        self.assertTrue(diagnostics["has_exact_duplicate_text"])
+        self.assertEqual(diagnostics["duplicate_rank_pairs"], [(1, 2)])
+
+    def test_different_chunks_from_same_page_are_not_duplicates(self):
+        retrieved = [
+            {"rank": 1, "source": "book.pdf", "page": 63, "text": "Zone identifies a geographic region."},
+            {"rank": 2, "source": "book.pdf", "page": 63, "text": "Node identifies an individual BBS."},
+        ]
+
+        diagnostics = evaluate_retrieval.retrieval_diagnostics(retrieved)
+
+        self.assertEqual(diagnostics["unique_source_pages"], 1)
+        self.assertFalse(diagnostics["has_exact_duplicate_text"])
+        self.assertEqual(diagnostics["duplicate_rank_pairs"], [])
+
+    def test_diagnostics_do_not_change_evaluation_metrics(self):
+        case = make_case(pages=(63, 64))
+        results = [
+            make_result(page=63),
+            make_result(page=63),
+            make_result(page=64),
+        ]
+        evaluation = evaluate_retrieval.score_case(case, results)
+        metrics_before = evaluate_retrieval.aggregate_metrics([evaluation])
+
+        evaluate_retrieval.retrieval_diagnostics(evaluation["retrieved"])
+        metrics_after = evaluate_retrieval.aggregate_metrics([evaluation])
+
+        self.assertEqual(metrics_after, metrics_before)
+        self.assertEqual(metrics_after["hit_rate"], 1.0)
+        self.assertAlmostEqual(metrics_after["precision"], 1.0)
+        self.assertEqual(metrics_after["recall"], 1.0)
+        self.assertEqual(metrics_after["mrr"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
