@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import unittest
 from unittest.mock import Mock
 
@@ -14,13 +16,18 @@ def make_case(test_id="test", pages=(63,), source="book.pdf"):
     }
 
 
-def make_result(source="book.pdf", page=63, score=0.9):
+def make_result(source="book.pdf", page=63, score=0.9, text=None, chunk_id=None, token_count=10):
+    text = text if text is not None else f"Page {page}"
     return {
         "score": score,
         "chunk": {
-            "id": f"{source}-p{page}",
-            "text": f"Page {page}",
-            "metadata": {"source": source, "page": page},
+            "id": chunk_id or f"{source}-p{page}",
+            "text": text,
+            "metadata": {
+                "source": source,
+                "page": page,
+                "token_count": token_count,
+            },
         },
     }
 
@@ -87,6 +94,69 @@ class ScoreCaseTests(unittest.TestCase):
 
 
 class EvaluationHarnessTests(unittest.TestCase):
+    def test_report_includes_chunk_id_token_count_and_full_text(self):
+        evaluation = evaluate_retrieval.score_case(
+            make_case(),
+            [make_result(text="Complete chunk body.", chunk_id="chunk-123", token_count=47)],
+        )
+        metrics = evaluate_retrieval.aggregate_metrics([evaluation])
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            evaluate_retrieval.print_report([evaluation], metrics, top_k=3)
+
+        report = output.getvalue()
+        self.assertIn("Rank 1:", report)
+        self.assertIn("score=0.900000", report)
+        self.assertIn("Chunk ID: chunk-123", report)
+        self.assertIn("Token count: 47", report)
+        self.assertIn("Complete chunk body.", report)
+
+    def test_unique_source_page_combinations_are_counted(self):
+        diagnostics = evaluate_retrieval.retrieval_diagnostics([
+            make_result(source="a.pdf", page=63),
+            make_result(source="a.pdf", page=63, text="Another chunk"),
+            make_result(source="a.pdf", page=64),
+            make_result(source="b.pdf", page=63),
+        ])
+
+        self.assertEqual(diagnostics["retrieved_chunk_count"], 4)
+        self.assertEqual(diagnostics["unique_source_page_count"], 3)
+
+    def test_exact_duplicate_text_uses_whitespace_and_case_normalization(self):
+        diagnostics = evaluate_retrieval.retrieval_diagnostics([
+            make_result(text="  Same\n  CHUNK text  "),
+            make_result(text="same chunk   TEXT"),
+        ])
+
+        self.assertTrue(diagnostics["has_exact_duplicate_text"])
+
+    def test_different_chunks_on_same_page_are_not_duplicates(self):
+        diagnostics = evaluate_retrieval.retrieval_diagnostics([
+            make_result(page=63, text="First distinct passage"),
+            make_result(page=63, text="Second distinct passage"),
+        ])
+
+        self.assertEqual(diagnostics["unique_source_page_count"], 1)
+        self.assertFalse(diagnostics["has_exact_duplicate_text"])
+
+    def test_diagnostics_do_not_change_existing_metrics(self):
+        evaluation = evaluate_retrieval.score_case(
+            make_case(pages=(63,)),
+            [
+                make_result(page=63, text=" Identical  passage "),
+                make_result(page=63, text="identical passage"),
+                make_result(page=70, text="Irrelevant passage"),
+            ],
+        )
+        metrics = evaluate_retrieval.aggregate_metrics([evaluation])
+
+        self.assertTrue(evaluation["retrieval_diagnostics"]["has_exact_duplicate_text"])
+        self.assertEqual(metrics["hit_rate"], 1.0)
+        self.assertAlmostEqual(metrics["precision"], 2 / 3)
+        self.assertEqual(metrics["recall"], 1.0)
+        self.assertEqual(metrics["mrr"], 1.0)
+
     def test_unannotated_case_is_skipped(self):
         unannotated = make_case(test_id="unannotated", pages=())
         annotated = make_case(test_id="annotated", pages=(63,))

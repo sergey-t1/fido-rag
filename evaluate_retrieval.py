@@ -11,6 +11,7 @@ all page-based metrics.
 
 import json
 from pathlib import Path
+import re
 
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "golden_set.json"
@@ -58,6 +59,7 @@ def score_case(test_case, results):
 
     expected_source = test_case["expected_source"]
     retrieved = []
+    diagnostics = retrieval_diagnostics(results)
     relevant_chunk_count = 0
     relevant_pages_found = set()
     first_relevant_rank = None
@@ -73,6 +75,9 @@ def score_case(test_case, results):
             "source": source,
             "page": page,
             "score": result["score"],
+            "chunk_id": chunk.get("id"),
+            "token_count": metadata.get("token_count"),
+            "text": chunk.get("text", ""),
             "relevant": relevant,
         })
 
@@ -86,12 +91,32 @@ def score_case(test_case, results):
         "test_case": test_case,
         "annotated": True,
         "retrieved": retrieved,
+        "retrieval_diagnostics": diagnostics,
         "relevant_chunk_count": relevant_chunk_count,
         "relevant_pages_found": relevant_pages_found,
         "hit": first_relevant_rank is not None,
         "precision": relevant_chunk_count / len(retrieved) if retrieved else 0.0,
         "recall": len(relevant_pages_found) / len(expected_pages),
         "reciprocal_rank": 1 / first_relevant_rank if first_relevant_rank else 0.0,
+    }
+
+
+def retrieval_diagnostics(results):
+    """Summarize result count, unique source/pages, and exact text duplicates."""
+    source_pages = set()
+    normalized_texts = []
+
+    for result in results:
+        chunk = result["chunk"]
+        metadata = chunk.get("metadata", {})
+        source_pages.add((metadata.get("source"), metadata.get("page")))
+        text = chunk.get("text", "")
+        normalized_texts.append(re.sub(r"\s+", " ", text.strip()).casefold())
+
+    return {
+        "retrieved_chunk_count": len(results),
+        "unique_source_page_count": len(source_pages),
+        "has_exact_duplicate_text": len(normalized_texts) != len(set(normalized_texts)),
     }
 
 
@@ -147,6 +172,16 @@ def print_report(evaluations, metrics, top_k):
             print("Reciprocal rank: Not assessed")
             continue
 
+        diagnostics = evaluation["retrieval_diagnostics"]
+        print(f"Retrieved chunk count: {diagnostics['retrieved_chunk_count']}")
+        print(
+            "Unique source/page combinations: "
+            f"{diagnostics['unique_source_page_count']}"
+        )
+        print(
+            "Identical normalized chunk text found: "
+            f"{'Yes' if diagnostics['has_exact_duplicate_text'] else 'No'}"
+        )
         print("Retrieved results:")
         if evaluation["retrieved"]:
             for item in evaluation["retrieved"]:
@@ -154,6 +189,11 @@ def print_report(evaluations, metrics, top_k):
                     f"  Rank {item['rank']}: source={item['source']}, "
                     f"page={item['page']}, score={item['score']:.6f}"
                 )
+                print(f"    Chunk ID: {item['chunk_id'] or 'N/A'}")
+                token_count = item["token_count"]
+                print(f"    Token count: {token_count if token_count is not None else 'N/A'}")
+                print("    Full chunk text:")
+                print(item["text"])
         else:
             print("  No chunks retrieved")
         print(f"Relevant result found: {'Yes' if evaluation['hit'] else 'No'}")
