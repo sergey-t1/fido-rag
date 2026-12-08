@@ -3,23 +3,23 @@
 ## Project Overview
 
 - **Confirmed:** The current indexed source is `FIDO-THE-BOOK_ocr.pdf`.
-- **Confirmed:** The current FAISS index contains 191 vectors, and `rag/storage/chunks.json` contains 191 chunks from that source.
+- **Confirmed:** The current FAISS index contains 191 vectors, and `storage/chunks.json` contains 191 chunks from that source.
 - **Confirmed:** A recent index build loaded 109 text-bearing PDF pages and produced 191 chunks.
 - **Assumption requiring verification:** The 109 loaded pages represent the intended complete FIDO corpus; OCR coverage and extraction quality have not been audited page by page.
 
 ### Current Project Status
 
 <!-- AUTO_STATUS_START -->
-Retrieval experiment logging is active. The index contains 191 chunks from `FIDO-THE-BOOK_ocr.pdf`. Latest run: 2026-12-08T16:30:37+02:00; latest query retrieved chunks and generation completed.
+Retrieval experiment logging is active. Current index metadata: 191 chunks; source files: FIDO-THE-BOOK_ocr.pdf. Latest run: 2026-12-08T16:30:37+02:00; latest query retrieved chunks and generation completed.
 <!-- AUTO_STATUS_END -->
 
 ## Current Architecture
 
-1. `rag/ingest.py` extracts existing page text from PDFs in `rag/data/`.
-2. `rag/chunker.py` splits extracted text into overlapping chunks while preserving source and original page metadata.
-3. `rag/build_index.py` requests embeddings from Ollama, normalizes the vectors, creates a FAISS `IndexFlatIP` index, and writes the index and chunk records under `rag/storage/`.
-4. `rag/retrieval.py` embeds each query through Ollama and retrieves the nearest chunks from FAISS.
-5. `rag/rag.py` sends retrieved context to Ollama for answer generation and now appends retrieval and generation diagnostics to this journal.
+1. `ingest.py` extracts existing page text from PDFs in `data/`.
+2. `chunker.py` splits extracted text into overlapping chunks while preserving source and original page metadata.
+3. `build_index.py` requests embeddings from Ollama, normalizes the vectors, creates a FAISS `IndexFlatIP` index, and writes the index and chunk records under `storage/`.
+4. `retrieval.py` embeds each query through Ollama and retrieves the nearest chunks from FAISS.
+5. `rag.py` sends retrieved context to Ollama for answer generation and appends retrieval and generation diagnostics to this journal.
 
 ## Current Configuration
 

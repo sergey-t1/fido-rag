@@ -1,9 +1,11 @@
 from datetime import datetime
+import json
 from pathlib import Path
 import re
 
 
 LOG_PATH = Path(__file__).resolve().parent / "RAG_EXPERIMENT_LOG.md"
+CHUNKS_PATH = Path(__file__).resolve().parent / "storage" / "chunks.json"
 STATUS_START = "<!-- AUTO_STATUS_START -->"
 STATUS_END = "<!-- AUTO_STATUS_END -->"
 NEXT_STEPS_START = "<!-- AUTO_NEXT_STEPS_START -->"
@@ -27,12 +29,35 @@ def _citation_spans(answer):
     if not answer:
         return []
 
-    citation_pattern = re.compile(
-        r"(?:[\w .-]+\.pdf\s*[,(:-]?\s*(?:page|p\.?)\s*\d+"
-        r"|(?:page|p\.?)\s*\d+\s*[,):-]?\s*[\w .-]+\.pdf)",
+    source_labeled = re.compile(
+        r"source\s*:\s*[\w][\w .-]*?\.pdf\s*[,/|;]?\s*"
+        r"(?:page|p\.?)\s*[:#]?\s*\d+",
         re.IGNORECASE,
     )
-    return list(dict.fromkeys(match.group(0).strip() for match in citation_pattern.finditer(answer)))
+    source_first = re.compile(
+        r"[\w.-]+\.pdf\s*[,/|;]?\s*(?:page|p\.?)\s*[:#]?\s*\d+",
+        re.IGNORECASE,
+    )
+    page_first = re.compile(
+        r"(?:page|p\.?)\s*[:#]?\s*\d+\s*[,/|;]?\s*"
+        r"[\w.-]+\.pdf",
+        re.IGNORECASE,
+    )
+
+    matches = [
+        match
+        for pattern in (source_labeled, source_first, page_first)
+        for match in pattern.finditer(answer)
+    ]
+    matches.sort(key=lambda match: (match.start(), -(match.end() - match.start())))
+    citations = []
+    last_end = -1
+    for match in matches:
+        if match.start() < last_end:
+            continue
+        citations.append(match.group(0).strip())
+        last_end = match.end()
+    return list(dict.fromkeys(citations))
 
 
 def _format_experiment(timestamp, question, results, generation_status, answer, errors):
@@ -93,7 +118,32 @@ def _format_experiment(timestamp, question, results, generation_status, answer, 
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _status_text(timestamp, question, results, generation_status, errors):
+def _index_status(chunks_path=None):
+    chunks_path = chunks_path or CHUNKS_PATH
+    try:
+        chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return "Index status is unknown (chunks.json is unavailable or invalid)."
+
+    if not isinstance(chunks, list):
+        return "Index status is unknown (chunks.json has an invalid structure)."
+
+    sources = set()
+    for chunk in chunks:
+        if not isinstance(chunk, dict):
+            continue
+        metadata = chunk.get("metadata")
+        if not isinstance(metadata, dict):
+            continue
+        source = metadata.get("source")
+        if isinstance(source, str) and source.strip():
+            sources.add(source)
+    sources = sorted(sources)
+    source_text = ", ".join(sources) if sources else "no source filenames recorded"
+    return f"Current index metadata: {len(chunks)} chunks; source files: {source_text}."
+
+
+def _status_text(timestamp, question, results, generation_status, errors, chunks_path=None):
     if errors:
         outcome = "latest query encountered an execution error"
     elif not results:
@@ -104,9 +154,8 @@ def _status_text(timestamp, question, results, generation_status, errors):
         outcome = "latest query retrieved chunks; generation did not complete"
 
     return (
-        "Retrieval experiment logging is active. The index contains 191 chunks from "
-        "`FIDO-THE-BOOK_ocr.pdf`. Latest run: "
-        f"{timestamp}; {outcome}."
+        f"Retrieval experiment logging is active. {_index_status(chunks_path)} "
+        f"Latest run: {timestamp}; {outcome}."
     )
 
 
