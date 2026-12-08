@@ -1,0 +1,54 @@
+{
+  "test_cases": [
+    {
+      "id": "test_001",
+      "question": "What is the FidoNet BBS network, how did bulletin board systems communicate with each other over telephone lines and modems, and how were messages and files exchanged between nodes?",
+      "expected_facts": [
+        "FidoNet connects compatible bulletin board systems (BBSs).",
+        "BBS systems communicate over telephone lines using modems.",
+        "Messages and files are exchanged between systems using FidoNet mail packets.",
+        "Messages are routed using destination addresses."
+      ],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [],
+      "answerable": true,
+      "evaluation_note": "Source is established by the retrieval Golden Set. Exact supporting pages have not yet been manually annotated."
+    },
+    {
+      "id": "test_002",
+      "question": "Explain how FidoNet addresses are structured. What do the Zone, Net, and Node numbers identify?",
+      "expected_facts": [
+        "The address is written as Zone:Net/Node (the source describes the third component as the Fido or node number).",
+        "Zone identifies a broad geographic area, usually a country.",
+        "Net identifies a group of Fido systems in a particular geographic area.",
+        "The node number identifies one specific BBS within its net; the same node number may exist in another net."
+      ],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [63],
+      "answerable": true,
+      "evaluation_note": "Page 63 is the existing retrieval Golden Set annotation. Verify whether page 87 in a later experiment is the same content under the PDF's original-page numbering."
+    },
+    {
+      "id": "test_003",
+      "question": "What is a FidoNet host node, what responsibilities does it have, and how does it help deliver messages between BBS systems that belong to different networks?",
+      "expected_facts": [
+        "A HOST entry identifies a net host in the node list.",
+        "Host nodes participate in forwarding mail between networks.",
+        "Do not claim additional administrative responsibilities unless the retrieved source explicitly supports them."
+      ],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [69],
+      "answerable": true,
+      "evaluation_note": "Expected facts are intentionally limited to claims in the existing retrieval Golden Set; verify them against the full source before treating this case as a strict factual benchmark."
+    },
+    {
+      "id": "test_004",
+      "question": "Who was the first person to operate my personal BBS, and what was its original telephone number?",
+      "expected_facts": [],
+      "expected_source": null,
+      "expected_pages": [],
+      "answerable": false,
+      "evaluation_note": "This asks for personal details that are not present in the FidoNet documentation corpus. The expected behavior is an explicit abstention."
+    }
+  ]
+}
