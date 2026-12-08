@@ -1,6 +1,9 @@
 import io
+import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock
 
 import evaluate_generation
@@ -54,7 +57,7 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertFalse(evaluations[0]["citation_validation"]["missing"])
         self.assertEqual(evaluations[0]["answer"], generate.return_value)
 
-    def test_report_separates_citation_checks_from_manual_fact_review(self):
+    def test_report_includes_retrieved_context_and_manual_review_boundary(self):
         evaluation = {
             "test_case": make_case(),
             "retrieved": [make_result()],
@@ -75,7 +78,19 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertIn("Factual correctness and completeness require manual review.", report)
         self.assertIn("Citation validation:", report)
         self.assertIn("Expected facts for manual review:", report)
+        self.assertIn("book.pdf / page 63", report)
+        self.assertIn("The zone represents a vast geographic area.", report)
         self.assertIn("Passed: Yes", report)
+
+    def test_golden_set_loader_validates_and_loads_cases(self):
+        payload = {"test_cases": [make_case(), make_case(answerable=False)]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "golden.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            loaded = evaluate_generation.load_generation_golden_set(path)
+
+        self.assertEqual(len(loaded), 2)
+        self.assertFalse(loaded[1]["answerable"])
 
 
 if __name__ == "__main__":
