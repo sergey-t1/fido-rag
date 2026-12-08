@@ -74,6 +74,9 @@ def score_case(test_case, results):
             "page": page,
             "score": result["score"],
             "relevant": relevant,
+            "chunk_id": chunk.get("id"),
+            "token_count": metadata.get("token_count"),
+            "text": chunk.get("text", ""),
         })
 
         if relevant:
@@ -130,6 +133,35 @@ def aggregate_metrics(evaluations):
     }
 
 
+
+def normalize_chunk_text(text):
+    """Normalize text only for exact duplicate comparison."""
+    return " ".join(str(text).split()).casefold()
+
+
+def retrieval_diagnostics(retrieved):
+    """Describe result diversity without changing or filtering retrieval results."""
+    page_keys = {
+        (item.get("source"), item.get("page"))
+        for item in retrieved
+    }
+    normalized_texts = {}
+    duplicate_ranks = []
+
+    for item in retrieved:
+        normalized = normalize_chunk_text(item.get("text", ""))
+        if normalized in normalized_texts:
+            duplicate_ranks.append((normalized_texts[normalized], item["rank"]))
+        else:
+            normalized_texts[normalized] = item["rank"]
+
+    return {
+        "retrieved_count": len(retrieved),
+        "unique_source_pages": len(page_keys),
+        "has_exact_duplicate_text": bool(duplicate_ranks),
+        "duplicate_rank_pairs": duplicate_ranks,
+    }
+
 def print_report(evaluations, metrics, top_k):
     for evaluation in evaluations:
         test_case = evaluation["test_case"]
@@ -151,11 +183,32 @@ def print_report(evaluations, metrics, top_k):
         if evaluation["retrieved"]:
             for item in evaluation["retrieved"]:
                 print(
-                    f"  Rank {item['rank']}: source={item['source']}, "
-                    f"page={item['page']}, score={item['score']:.6f}"
+                    f"\n  Rank {item['rank']}: score={item['score']:.6f}, "
+                    f"source={item['source']}, page={item['page']}"
                 )
+                print(f"  Chunk ID: {item['chunk_id']}")
+                print(f"  Token count: {item['token_count']}")
+                print(f"  Relevant: {'Yes' if item['relevant'] else 'No'}")
+                print("  Chunk text:")
+                print(f"  {item['text']}")
         else:
             print("  No chunks retrieved")
+
+        diagnostics = retrieval_diagnostics(evaluation["retrieved"])
+        print("\nRetrieval diagnostics:")
+        print(f"  Retrieved chunks: {diagnostics['retrieved_count']}")
+        print(f"  Unique source/page combinations: {diagnostics['unique_source_pages']}")
+        print(
+            "  Exact duplicate normalized text: "
+            f"{'Yes' if diagnostics['has_exact_duplicate_text'] else 'No'}"
+        )
+        if diagnostics["duplicate_rank_pairs"]:
+            pairs = ", ".join(
+                f"rank {first} and rank {second}"
+                for first, second in diagnostics["duplicate_rank_pairs"]
+            )
+            print(f"  Duplicate pairs: {pairs}")
+
         print(f"Relevant result found: {'Yes' if evaluation['hit'] else 'No'}")
         print(f"Reciprocal rank: {evaluation['reciprocal_rank']:.6f}")
 
