@@ -1,0 +1,13 @@
+# Python bytecode and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+.venv*/
+
+# Local source corpus and generated index artifacts
+data/*.pdf
+storage/index.faiss
+storage/chunks.json
+
+# macOS metadata
+.DS_Store
