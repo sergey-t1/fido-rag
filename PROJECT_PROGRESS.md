@@ -83,7 +83,7 @@ Citation validation:
 ### In progress
 
 - [ ] Make generation preserve factual relationships and exact technical formats.
-- [x] Implement deterministic citation rendering from model-selected retrieved-chunk references (CI verification pending).
+- [x] Implement deterministic citation rendering from model-selected retrieved-chunk references; 41 unit tests pass in CI.
 - [ ] Improve evaluation so the benchmark exposes factual regressions, not just citation syntax and abstention phrases.
 
 ### Latest implementation iteration — 2026-12-09
@@ -93,7 +93,7 @@ Citation validation:
 - Added application-side rendering that maps valid references to source filenames and original PDF pages from retrieved metadata.
 - Invalid references are preserved so the existing citation validator can flag the answer as missing/invalid evidence rather than silently inventing a source.
 - Added unit tests for valid, invalid, and repeated references, plus context numbering.
-- **Verification status:** CI was triggered for the new commits and is still pending at the time of this journal update. The local Ollama generation evaluation has not yet been rerun with this implementation.
+- **Verification status:** 41 unit tests passed in GitHub Actions on commit `45cf621fa2db99cd965a1723d84e149ae16407c7`. The local Ollama generation evaluation has not yet been rerun with this implementation.
 
 ### Not started
 
@@ -124,5 +124,5 @@ Citation validation:
 - Working branch: `feature/generation-evaluation`.
 - Pull request: [#2 — Add generation evaluation and citation validation](https://github.com/sergey-t1/fido-rag/pull/2).
 - Latest verified CI commit before the citation-reference iteration: `2a4d1ac487f9971e785ef7c3fbdf106120654302` (37 tests passed).
-- Latest working-branch commit: `1b13200ab968a72ff9e9018f31104e150b06da67` (citation-reference implementation; CI pending at journal update).
+- Latest working-branch commit: `45cf621fa2db99cd965a1723d84e149ae16407c7` (deterministic evidence-reference rendering; 41 unit tests passed).
 - No changes have been made to `main`; the PR has not been merged.
