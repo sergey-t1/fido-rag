@@ -1,128 +1,103 @@
-# Project Progress Journal
+# Project Progress
 
-## Purpose
+A short, human-readable record of how this project was built and why. Each entry is one engineering decision in the form **problem → decision → result**. The newest decisions are at the bottom.
 
-This file is the human-readable engineering progress journal for the FidoNet RAG portfolio project. It records milestones, evidence, decisions, current risks, and the next engineering objective.
+Related documents:
+- [docs/AUDIT.md](docs/AUDIT.md): audit of the generation work before remediation.
+- [RAG_EXPERIMENT_LOG.md](RAG_EXPERIMENT_LOG.md): raw, append-only log of interactive queries.
+- [generation_golden_set.json](generation_golden_set.json), [golden_set.json](golden_set.json): evaluation cases.
 
-The detailed, append-only runtime experiment history remains in [RAG_EXPERIMENT_LOG.md](RAG_EXPERIMENT_LOG.md). The retrieval and generation benchmark definitions remain in [rag_golden_set.md](rag_golden_set.md) and [generation_golden_set.json](generation_golden_set.json).
+**How this file is maintained:** every change that is an engineering decision adds or updates an entry here in the same commit. Results are written only after they were measured; until then the entry says *pending*.
 
-## Project Direction
+---
 
-Build a credible, demonstrable Applied AI / LLM engineering project around retrieval-augmented generation (RAG), with emphasis on backend engineering, grounding, evaluation, traceability, and production readiness.
+## Current state
 
-The objective is a focused portfolio project that demonstrates practical LLM application engineering—not an open-ended ML research project.
+| | |
+|---|---|
+| Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
+| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
+| Tests | 55 unit tests, green in GitHub Actions |
+| Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
+| Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
+| In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
+| Next step | Confirm deterministic runs locally; then remove benchmark-specific prompt content and measure the effect |
 
-## Current Snapshot — 2026-12-09 (updated)
+---
 
-**Overall status:** Functional RAG pipeline; retrieval has a small positive benchmark baseline; generation reliability is the current blocker.
+## Decision log
 
-### Architecture
+### 1. Local end-to-end RAG pipeline (2026-11-24)
+- **Decision:** Build the full pipeline on a local stack: `pypdf` extraction per page, 500-token chunks with 100-token overlap that keep source and page metadata, Ollama `nomic-embed-text` embeddings, FAISS `IndexFlatIP` over normalized vectors (cosine similarity), top-3 retrieval, Ollama `qwen2.5:3b` for answers.
+- **Result:** Working question-answering loop over `FIDO-THE-BOOK_ocr.pdf` (109 text pages, 191 chunks).
 
-- Document ingestion and page-aware chunking.
-- Ollama embeddings using `nomic-embed-text`.
-- FAISS `IndexFlatIP` over normalized vectors.
-- Top-K semantic retrieval (`K=3`).
-- Ollama answer generation using `qwen2.5:3b`.
-- Retrieval and generation experiment logging.
-- Separate retrieval and generation Golden Sets.
-- Automated unit tests and GitHub Actions.
+### 2. Log every query (2026-12-08)
+- **Problem:** Answer quality could not be discussed without seeing what was retrieved and generated.
+- **Decision:** Append each query, its retrieved chunks with scores and pages, and the answer to `RAG_EXPERIMENT_LOG.md`.
+- **Result:** Every manual experiment is reproducible on paper.
 
-### Confirmed retrieval baseline
+### 3. Measure retrieval separately from generation (2026-12-08)
+- **Problem:** When an answer is wrong, it must be clear whether retrieval or generation failed.
+- **Decision:** A retrieval golden set with expected source pages and standard metrics (Hit Rate, Precision, Recall, MRR at K=3), plus diagnostics for duplicate chunks.
+- **Result:** On the 2 annotated cases the expected page is ranked first (Hit Rate 100%, MRR 1.0, Precision 50%). Too small to generalise, but enough to show that the main failures below are in generation, not retrieval.
 
-Latest recorded retrieval evaluation:
+### 4. Generation evaluation with citations and abstention (2026-12-08)
+- **Problem:** No systematic way to check answers.
+- **Decision:** A 4-case generation golden set (3 answerable, 1 unanswerable), citation validation against the retrieved pages, and a check that the model declines unanswerable questions.
+- **Result:** First run: the unanswerable case was declined correctly; none of the 3 answers had citations; one invented an address; one called a HOST a ZONE host although the retrieved page says the opposite.
 
-| Metric | Result |
-| --- | ---: |
-| Annotated cases | 2 |
-| Unannotated cases skipped | 1 |
-| Hit Rate@3 | 100% |
-| Precision@3 | 50% |
-| Recall@3 | 100% |
-| MRR@3 | 1.0000 |
+### 5. Citations owned by the application (2026-12-09)
+- **Problem:** The model did not write source/page citations reliably.
+- **Decision:** Number the retrieved chunks `[1]`, `[2]`, …; the model only cites numbers, and the application turns them into source/page citations from metadata. If the model cites nothing, the retrieved sources are listed.
+- **Result:** Every answer now has traceable sources. The audit later showed a side effect: the fallback list makes citation validation pass for any answer (see 7).
 
-Interpretation: both annotated target pages appeared at rank 1. Precision is based on strict source-and-page matching and should be interpreted in light of the narrow page-level relevance labels. This is a small benchmark, not evidence of general retrieval quality.
+### 6. Prompt hardening (2026-12-09)
+- **Problem:** The HOST/ZONE confusion and unsupported claims.
+- **Decision:** Add grounding, terminology and "do not accept assumptions from the question" rules to the system prompt.
+- **Result:** Inconclusive: the HOST/ZONE case was right in one run and wrong in the next. Explained in 9.
 
-### Generation evaluation — latest local run
+### 7. Audit before further changes (2026-12-09)
+- **Problem:** After ~50 commits of fixes, CI was failing and generation results were not improving.
+- **Decision:** Stop changing code and diagnose first. Full findings in [docs/AUDIT.md](docs/AUDIT.md).
+- **Result:**
+  - Tests failed for non-logic reasons: tests matched prompt wording, CI installed no dependencies, fixtures drifted from the code.
+  - Generation was random: no sampling options were sent to Ollama, so it used temperature 0.8 with no fixed seed.
+  - The evaluation could not detect wrong answers: the fallback citations pass everything, and correctness is not measured.
+  - The prompt contained the expected answer of one benchmark case.
+- **Follow-up:** The work was moved from PR #2 into PR #3 as four logical commits (identical code), and fixes are applied one decision at a time.
 
-The user ran `python evaluate_generation.py` locally on 2026-12-09 and supplied the complete report. This result was reviewed; it was not independently reproduced against the user's local Ollama instance.
+### 8. Tests that check behaviour, CI with real dependencies (2026-12-09)
+- **Problem:** 44 of 59 CI runs on PR #2 failed, mostly because tests checked prompt wording and CI had no dependencies.
+- **Decision:**
+  - Move prompt construction into a dependency-free module.
+  - Test message structure and the contract between prompt and output processing instead of wording.
+  - Add `requirements.txt` and install it in CI, with an import check for every module.
+  - Use one abstention detector; build report tests from real validation results.
+- **Result:** CI green with 48 tests; the prompt can be reworded without breaking tests.
 
-| Case | Observed result | Assessment |
-| --- | --- | --- |
-| `test_001` — FidoNet overview | Broadly correct answer, but it adds claims not clearly supported by the displayed retrieved chunks. No citation. | Partial; grounding needs review. |
-| `test_002` — Addressing | Invents the address `1:125/101/318`; overstates node uniqueness; no citation. | Failed factual grounding. |
-| `test_003` — Host node | Calls HOST a ZONE host despite page 69 explicitly defining `HOST` as a NET host and `ZONE` as a ZONE host. Adds routing details not fully supported by the displayed context. No citation. | Failed factual grounding; clear contradiction of retrieved evidence. |
-| `test_004` — Unanswerable personal question | Correctly says it does not have enough information. | Abstention behavior passed. |
+### 9. Deterministic generation (2026-12-09)
+- **Problem:** Evaluation results changed between identical runs, so the effect of a prompt change could not be measured.
+- **Hypothesis:** The "fixed → regressed" swings in the HOST/ZONE case (decision 6) were sampling noise, not prompt effects.
+- **Decision:**
+  - Send `temperature=0`, a fixed `seed` and an explicit `num_ctx=8192` on every request.
+  - Record model, options, token counts, raw output and latency in the evaluation report.
+- **Result:** *Pending.* Two consecutive local evaluation runs should produce identical reports apart from latency.
 
-Citation validation:
-- No source/page citation was parsed for the three answerable cases.
-- The abstention case correctly had no citation requirement.
-- Therefore, citation formatting was observed in 0 of 3 answerable responses.
+---
 
-### Engineering interpretation
+## Known issues (from the audit, not yet fixed)
 
-1. Retrieval supplied the critical evidence for the HOST/ZONE distinction at rank 1 (page 69). The primary failure in `test_003` is generation grounding, not retrieval.
-2. Prompt-only strengthening did not resolve the observed factual errors. Repeating prompt instructions is unlikely to be a sufficient fix.
-3. The model also generated an invalid address shape in `test_002`, showing that exact-format preservation is not reliable.
-4. Phrase-based abstention detection matched the unanswerable case, but it is only a heuristic and is not a semantic quality metric.
-5. Citation validation currently checks whether explicit source/page citations map to retrieved chunks. It does not establish that the cited chunk supports each individual claim.
+- The system prompt contains the expected answer of benchmark case `test_003`.
+- Citation validation passes any answer once the fallback source list is appended.
+- Citation rendering does not handle `[1, 2]` and splits sentences when a reference is mid-sentence.
+- Phrases like "the documents do not specify…" are not recognised as declining.
+- Factual correctness is not measured; the golden sets are very small (4 generation cases, 2 annotated retrieval cases).
+- Overlapping chunks from the same page can take two of the three context slots.
 
-## Milestones
+## Next steps
 
-### Completed
-
-- [x] Built the ingestion, chunking, embedding, FAISS retrieval, and Ollama generation pipeline.
-- [x] Added experiment logging that preserves query details, retrieved chunks, and generated answers.
-- [x] Added a retrieval Golden Set and retrieval evaluation metrics.
-- [x] Added generation Golden Set cases.
-- [x] Added citation traceability validation and generation evaluation reporting.
-- [x] Added unit tests and CI workflow.
-- [x] Strengthened the generation prompt with explicit grounding, terminology, and role-distinction instructions.
-- [x] Confirmed the CI unit-test suite passes: 37 tests on the latest verified branch commit.
-- [x] Ran the four-case generation evaluation locally and reviewed the report.
-
-### In progress
-
-- [ ] Make generation preserve factual relationships and exact technical formats.
-- [x] Implement deterministic citation rendering from model-selected retrieved-chunk references; 41 unit tests pass in CI.
-- [ ] Improve evaluation so the benchmark exposes factual regressions, not just citation syntax and abstention phrases.
-
-### Latest implementation iteration — 2026-12-09
-
-- Changed the generation context to label retrieved chunks with stable one-based references (`[1]`, `[2]`, etc.).
-- Updated the prompt to ask the model to attach supporting chunk references to factual paragraphs instead of generating filenames and page numbers.
-- Added application-side rendering that maps valid references to source filenames and original PDF pages from retrieved metadata.
-- Invalid references are preserved so the existing citation validator can flag the answer as missing/invalid evidence rather than silently inventing a source.
-- Added unit tests for valid, invalid, and repeated references, plus context numbering.
-- **Verification status:** 41 unit tests passed in GitHub Actions on commit `45cf621fa2db99cd965a1723d84e149ae16407c7`. The local Ollama generation evaluation has not yet been rerun with this implementation.
-
-### Not started
-
-- [ ] Audit corpus completeness and OCR quality.
-- [ ] Add configuration and operational safeguards suitable for a reproducible demo.
-- [ ] Finalize architecture documentation, setup instructions, sample questions, and evaluation results.
-- [ ] Prepare a concise project walkthrough and interview talking points.
-
-## Current Engineering Decisions
-
-- Do not spend time tuning embeddings, chunk size, similarity calculations, or Top-K while the demonstrated generation failures remain unresolved.
-- Do not treat a passing unit-test suite as proof of answer quality. Unit tests validate code behavior; local generation evaluation validates model behavior against the current benchmark.
-- Do not rely on prompt wording alone for citation formatting. Prefer deterministic application-side citation rendering from validated references.
-- Keep factual correctness review separate from citation traceability.
-- Preserve raw experiment history; summarize progress here rather than rewriting historical runs.
-- Keep scope focused on Applied AI / LLM application engineering and avoid unnecessary ML research complexity.
-
-## Next Steps
-
-1. Verify the new unit tests and CI run for deterministic evidence-reference rendering.
-2. Re-run all four generation cases locally and check whether the model selects valid evidence references; citation traceability should now be rendered by application code.
-3. Review whether the HOST/ZONE contradiction and malformed address are fixed. If not, test a more capable locally available generation model rather than adding more prompt complexity.
-4. Add benchmark-specific regression checks for the observed HOST/ZONE mapping and address shape; do not present these as a general semantic evaluator.
-5. Once generation is stable, move to production-readiness and portfolio presentation.
-
-## Latest Verified Repository Check
-
-- Working branch: `feature/generation-evaluation`.
-- Pull request: [#2 — Add generation evaluation and citation validation](https://github.com/sergey-t1/fido-rag/pull/2).
-- Latest verified CI commit before the citation-reference iteration: `2a4d1ac487f9971e785ef7c3fbdf106120654302` (37 tests passed).
-- Latest working-branch commit: `45cf621fa2db99cd965a1723d84e149ae16407c7` (deterministic evidence-reference rendering; 41 unit tests passed).
-- No changes have been made to `main`; the PR has not been merged.
+1. Confirm determinism locally (decision 9) and keep that run as the baseline.
+2. Prompt: remove benchmark-specific content and reduce the rules; compare against the baseline.
+3. Citations: render references at paragraph end, support `[1, 2]`, and report model-cited and fallback citations separately.
+4. Evaluation: more cases, fact-level checks, several runs per case with pass rates.
+5. Separate PR: README, architecture and setup documentation.
