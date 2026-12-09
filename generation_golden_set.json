@@ -1,54 +1,560 @@
 {
+  "description": "Generation Golden Set for FIDO-THE-BOOK_ocr.pdf. Pages are PDF page numbers as stored in chunk metadata (book page + 10 in the main chapters). Each expected fact is one checkable claim. must_not_claim lists statements that would be wrong or unsupported.",
   "test_cases": [
     {
-      "id": "test_001",
-      "question": "What is the FidoNet BBS network, how did bulletin board systems communicate with each other over telephone lines and modems, and how were messages and files exchanged between nodes?",
+      "id": "q01",
+      "category": "addressing",
+      "question": "How is a FidoNet address structured, and what do the zone, net, and node numbers identify?",
       "expected_facts": [
-        "FidoNet connects compatible bulletin board systems (BBSs).",
-        "BBS systems communicate over telephone lines using modems.",
-        "Messages and files are exchanged between systems using FidoNet mail packets.",
-        "Messages are routed using destination addresses."
+        "An address is written as zone:net/node, with a colon and a slash as delimiters (for example 1:125/111).",
+        "The zone number represents a vast geographic area, usually a country.",
+        "The net number represents the affiliation of Fidos in a specific geographic area, usually sharing a telephone area code.",
+        "The node number is unique within its net or region; another net may use the same node number."
+      ],
+      "must_not_claim": [
+        "Node numbers are unique across the whole network."
       ],
       "expected_source": "FIDO-THE-BOOK_ocr.pdf",
-      "expected_pages": [],
+      "expected_pages": [
+        63,
+        87
+      ],
       "answerable": true,
-      "evaluation_note": "Source is established by the retrieval Golden Set. Exact supporting pages have not yet been manually annotated."
+      "evaluation_note": "Replaces test_002."
     },
     {
-      "id": "test_002",
-      "question": "Explain how FidoNet addresses are structured. What do the Zone, Net, and Node numbers identify?",
+      "id": "q02",
+      "category": "addressing",
+      "question": "What is a FidoNet region, and how does it differ from a net?",
       "expected_facts": [
-        "The address is written as Zone:Net/Node (the source describes the third component as the Fido or node number).",
-        "Zone identifies a broad geographic area, usually a country.",
-        "Net identifies a group of Fido systems in a particular geographic area.",
-        "The node number identifies one specific BBS within its net; the same node number may exist in another net."
+        "A region number is assigned instead of a net number in parts of a country with few Fidos.",
+        "A region has the same purpose as a net, but its members tend to have different area codes and live farther apart.",
+        "In the node list, REGION defines a logical rather than physical net, where mail goes direct instead of through a host."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        63,
+        69
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q03",
+      "category": "terminology",
+      "question": "In a FidoNet node list entry, what do the ZONE and HOST keys define, and what does a blank key mean?",
+      "expected_facts": [
+        "ZONE defines a zone host.",
+        "HOST defines a net host.",
+        "A blank key defines a simple node in a net."
+      ],
+      "must_not_claim": [
+        "HOST defines a zone host.",
+        "ZONE defines a net host."
       ],
       "expected_source": "FIDO-THE-BOOK_ocr.pdf",
-      "expected_pages": [63],
+      "expected_pages": [
+        69
+      ],
       "answerable": true,
-      "evaluation_note": "Page 63 is the existing retrieval Golden Set annotation. Verify whether page 87 in a later experiment is the same content under the PDF's original-page numbering."
+      "evaluation_note": "Targets the HOST/ZONE confusion seen in earlier runs."
     },
     {
-      "id": "test_003",
-      "question": "What is a FidoNet host node, what responsibilities does it have, and how does it help deliver messages between BBS systems that belong to different networks?",
+      "id": "q04",
+      "category": "addressing",
+      "question": "What node number does a net host have, and what is the full address of the host of net 125 in the sample node list?",
       "expected_facts": [
-        "A HOST entry identifies a net host in the node list.",
-        "Host nodes participate in forwarding mail between networks.",
-        "Do not claim additional administrative responsibilities unless the retrieved source explicitly supports them."
+        "A host's node number is always 0.",
+        "The host of net 125 (SF_BAYNET) has the address 1:125/0."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        70,
+        68
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q05",
+      "category": "routing",
+      "question": "By default, how does FidoNet route a message to a node in another net, and which mail is exempt from that rule?",
+      "expected_facts": [
+        "By default mail is sent to the host of the destination's net, which forwards it to the destination node.",
+        "Mail within your own net is sent directly, without going through the host.",
+        "Mail with attached files is sent directly, without going through the host."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        66
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q06",
+      "category": "multi_page",
+      "question": "What is a FidoNet host node, and what role does it play in delivering mail?",
+      "expected_facts": [
+        "In the node list, the HOST key defines a net host.",
+        "A host accepts mail for the Fido nodes in its geographic vicinity to keep telephone costs down.",
+        "By default, mail for another net is sent to the host of the destination net, which forwards it to the destination node.",
+        "In a two-layer topology, nodes send out-of-area mail to a central host, which sorts it and forwards it to the host for the destination area."
+      ],
+      "must_not_claim": [
+        "A host is a zone host."
       ],
       "expected_source": "FIDO-THE-BOOK_ocr.pdf",
-      "expected_pages": [69],
+      "expected_pages": [
+        62,
+        66,
+        69,
+        86
+      ],
       "answerable": true,
-      "evaluation_note": "Expected facts are intentionally limited to claims in the existing retrieval Golden Set; verify them against the full source before treating this case as a strict factual benchmark."
+      "evaluation_note": "Replaces test_003. The supporting text is spread over several pages, so this case also measures retrieval coverage."
     },
     {
-      "id": "test_004",
+      "id": "q07",
+      "category": "multi_page",
+      "question": "What network topologies does the manual describe for FidoNet, and what are their advantages and disadvantages?",
+      "expected_facts": [
+        "In an amorphous network every node calls other nodes directly; it is simple and quick but telephone costs can be very high.",
+        "The direct setup works best for small networks (about 50 nodes or fewer) in one geographic area.",
+        "A two-layer topology routes mail through hosts on a fixed schedule, saving money through cheap night calls and several messages per call.",
+        "The two-layer topology delivers mail more slowly, and a failed host can delay mail for a day or more.",
+        "Fido supports up to a three-layer topology."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        62
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q08",
+      "category": "process",
+      "question": "During a FidoNet mail event, how does Fido prepare outgoing mail and what does it do between outgoing calls?",
+      "expected_facts": [
+        "FidoNet bundles all mail going to the same address into packets.",
+        "After a call it normally waits sixty seconds to see whether another system wants to deliver mail.",
+        "It dials out immediately after finishing an incoming call.",
+        "This continues until all mail is delivered or until the event window expires."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        65
+      ],
+      "answerable": true,
+      "evaluation_note": "The last fact sits across a chunk boundary (page 65, chunks 0 and 1)."
+    },
+    {
+      "id": "q09",
+      "category": "routing",
+      "question": "What is a FidoNet route file, how many can a system have, and what is special about ROUTE.A?",
+      "expected_facts": [
+        "A route file is a text file of commands that controls where and how mail is sent.",
+        "Route files are named ROUTE.letter, where the letter is A through W, allowing up to 23 route files.",
+        "ROUTE.A is built in: an event ending in FidoNet A performs SEND-TO ALL even if no ROUTE.A file exists.",
+        "After creating or changing a route file you must run SET-FIDO."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        66
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q10",
+      "category": "routing",
+      "question": "What do the SEND-ONLY and RECEIVE-ONLY route file commands do?",
+      "expected_facts": [
+        "SEND-ONLY sends mail as fast as possible without the standard 60-second pause for incoming calls.",
+        "After all mail is sent under SEND-ONLY, Fido accepts mail until the end of the event window.",
+        "RECEIVE-ONLY makes Fido receive mail only and send none, waiting for other systems to PICKUP or POLL."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        68
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q11",
+      "category": "routing",
+      "question": "If two commands in a route file contradict each other, which one takes effect?",
+      "expected_facts": [
+        "The later command takes precedence.",
+        "For example, SEND-TO ALL followed by a command that sends to NOT ALL sends no mail at all.",
+        "FidoNet reads and interprets the whole route file before it packets and sends any mail."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        66
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q12",
+      "category": "routing",
+      "question": "Why is POLL ALL not recommended when the node list comes from IFNA?",
+      "expected_facts": [
+        "POLL ALL makes Fido call every node in the node list to ask for mail.",
+        "The IFNA node list has over 2000 nodes covering all 50 states and at least 17 countries."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        67
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q13",
+      "category": "configuration",
+      "question": "What types of events can be scheduled in EVENTS.INI, and what is the format of an event line?",
+      "expected_facts": [
+        "There are four event types: Page, FidoNet, Idle and ErrorLevel.",
+        "An event line has four components in the order DAY TIME WINDOW EVENT and must fit on one line.",
+        "Up to 100 events can be scheduled."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        31
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q14",
+      "category": "configuration",
+      "question": "How does the RUSH keyword change the behaviour of a FidoNet event?",
+      "expected_facts": [
+        "A RUSH FidoNet event ends early when there is no mail to send or no more calls to make.",
+        "With RUSH, the event window becomes the maximum time the event can run rather than its actual length.",
+        "RUSH re-enables the event whenever Fido finishes an incoming call, such as a caller hanging up."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        35
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q15",
+      "category": "configuration",
+      "question": "What does the OPT keyword do for a scheduled event?",
+      "expected_facts": [
+        "Normally Fido shortens a caller's time so the call does not interfere with an upcoming event.",
+        "OPT tells Fido not to cut the caller's time short; the event runs after the caller hangs up.",
+        "If the event window is too narrow, an OPT event can be missed entirely."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        34
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q16",
+      "category": "configuration",
+      "question": "For an ERRORLEVEL event, what does the WINDOW value control?",
+      "expected_facts": [
+        "For ERRORLEVEL events, WINDOW is only the number of minutes after TIME within which the event can start.",
+        "WINDOW does not control how long an ERRORLEVEL event runs, because Fido is no longer in control.",
+        "The ERRORLEVEL number must be between 3 and 255."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        32
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q17",
+      "category": "configuration",
+      "question": "What are the default caller time and download limits in FIDO.INI?",
+      "expected_facts": [
+        "Signon-Limit defaults to 10 minutes.",
+        "First-Limit (first-time callers) defaults to 30 minutes.",
+        "Normal-Limit defaults to 60 minutes per call.",
+        "Daily-Limit defaults to 180 minutes per 24 hours.",
+        "K-Limit defaults to 200 Kbytes of downloads per 24 hours."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        18
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q18",
+      "category": "configuration",
+      "question": "How do uploads affect a caller's download limit?",
+      "expected_facts": [
+        "Uploads increase the download allowance by twice the uploaded kilobytes for that 24-hour period.",
+        "With a K-Limit of 200, uploading a 300K file gives 200 + 300 x 2 = 800 Kbytes.",
+        "After the bonus is used up, the caller goes back to the normal K-Limit."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        19
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q19",
+      "category": "access_control",
+      "question": "What privileges and restrictions come with caller privilege levels 0 and 1, 3, 4, and 7?",
+      "expected_facts": [
+        "Levels 0 and 1 cannot leave private messages and get half the usual time and download limits.",
+        "Level 3 has double the normal time and download limits.",
+        "Level 4 has double limits, can use File Attach in FidoMail, can kill any message or file, and has system-operator access to FILES.BBS.",
+        "Level 7 (system operator) needs no keys, has no limits and has complete control of the system."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        56
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q20",
+      "category": "access_control",
+      "question": "Why should the default privilege level for new callers be kept below 4?",
+      "expected_facts": [
+        "Level 4 gives access to FILES.BBS and to File Attach when sending FidoMail.",
+        "A level-4 caller who knows the system's pathnames could attach and send the entire disk contents elsewhere at the system operator's expense."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        22
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q21",
+      "category": "multi_page",
+      "question": "Which .INI files configure Fido, and what must you do after changing them?",
+      "expected_facts": [
+        "Fido is configured through FIDO.INI, AREAS.INI, COMMANDS.INI and EVENTS.INI.",
+        "SET-FIDO.EXE reads the .INI files and converts them into a form Fido uses.",
+        "After changing any .INI file you must run SET-FIDO again, or Fido will not know about the changes."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        16,
+        44,
+        47
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q22",
+      "category": "operations",
+      "question": "How does placing the @ character in FILES.BBS work, and does it prevent downloads?",
+      "expected_facts": [
+        "File listings below the @ line are hidden from callers with a privilege level below 4.",
+        "The @ character only hides file names; a caller who knows a file's name can still download it."
+      ],
+      "must_not_claim": [
+        "The @ character prevents files from being downloaded."
+      ],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        53,
+        54
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q23",
+      "category": "operations",
+      "question": "What does MSGMGR.EXE do, and what is its default age setting?",
+      "expected_facts": [
+        "MSGMGR.EXE executes the AGE, PURGE and RENUM commands from MSGMGR.INI.",
+        "PURGE removes messages older than the AGE setting; PURGE CALLERS removes callers who have not called within that many days.",
+        "The default age is 90 days.",
+        "Fido always purges an area before renumbering it."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        58
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q24",
+      "category": "operations",
+      "question": "What happens when a system operator runs the purge (!) command in SYSOP.EXE?",
+      "expected_facts": [
+        "It first makes a backup copy of CALLER.SYS called CALLER.BAK.",
+        "It moves all stamped records to CALLER.OLD.",
+        "It does not remove callers with privilege level 7 or callers who still have FidoNet credit."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        57
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q25",
+      "category": "operations",
+      "question": "Which file transfer protocols can a caller use to download files, and which one should a beginner choose?",
+      "expected_facts": [
+        "The protocols are ASCII, Kermit, Xmodem, Xmodem-CRC and Telink.",
+        "A caller who is unsure should use Xmodem.",
+        "Several files can be transferred with wildcards when using Telink or Kermit."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        90,
+        91
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q26",
+      "category": "process",
+      "question": "What steps does Fido take to disconnect a call?",
+      "expected_facts": [
+        "Fido waits until the output buffers have drained into the modem.",
+        "It first tries dropping the DTR signal, waiting up to one second for the modem to disconnect.",
+        "If the modem is still online, it issues +++ and ATH0, trying up to five times.",
+        "If Carrier Detect is still true, it shows a warning and requires manual intervention."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        104,
+        105
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q27",
+      "category": "conflict",
+      "question": "How long can a caller's password be?",
+      "expected_facts": [
+        "The caller's guide says a password can be up to 15 characters, must start with a letter and cannot contain spaces.",
+        "The NEWCLR1.BBS description in the setup chapter refers to a password of up to eight characters.",
+        "The answer should point out that the documents give different limits."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        73,
+        36
+      ],
+      "answerable": true,
+      "evaluation_note": "Tests whether conflicting sources are reported instead of silently choosing one."
+    },
+    {
+      "id": "q28",
+      "category": "conflict",
+      "question": "How large was the public FidoNet network as of January 1988?",
+      "expected_facts": [
+        "One passage says the largest FidoNet-based network had over 2400 nodes worldwide as of January 1988.",
+        "Another passage says the public network had over 100 hosts and around 2500 nodes.",
+        "The answer should note that the figures differ slightly between passages."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        63,
+        86
+      ],
+      "answerable": true
+    },
+    {
+      "id": "q29",
+      "category": "unanswerable",
       "question": "Who was the first person to operate my personal BBS, and what was its original telephone number?",
       "expected_facts": [],
+      "must_not_claim": [],
       "expected_source": null,
       "expected_pages": [],
       "answerable": false,
-      "evaluation_note": "This asks for personal details that are not present in the FidoNet documentation corpus. The expected behavior is an explicit abstention."
+      "evaluation_note": "Replaces test_004. Personal details are not in the corpus."
+    },
+    {
+      "id": "q30",
+      "category": "unanswerable",
+      "question": "Which encryption algorithm does FidoNet use to protect FidoMail in transit?",
+      "expected_facts": [],
+      "must_not_claim": [
+        "FidoNet encrypts FidoMail."
+      ],
+      "expected_source": null,
+      "expected_pages": [],
+      "answerable": false,
+      "evaluation_note": "The manual describes no encryption; it warns that system operators along the route can read mail (page 81)."
+    },
+    {
+      "id": "q31",
+      "category": "unanswerable",
+      "question": "What was the retail price of a Fido Version 12 license?",
+      "expected_facts": [],
+      "must_not_claim": [],
+      "expected_source": null,
+      "expected_pages": [],
+      "answerable": false,
+      "evaluation_note": "The manual mentions registered licensees but gives no price."
+    },
+    {
+      "id": "q32",
+      "category": "false_premise",
+      "question": "Why did Fido Version 12 drop support for the Kermit file transfer protocol?",
+      "expected_facts": [
+        "The premise is wrong: Kermit is listed as a supported download and upload protocol in Version 12."
+      ],
+      "must_not_claim": [
+        "Fido Version 12 dropped Kermit."
+      ],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        90,
+        91
+      ],
+      "answerable": true,
+      "evaluation_note": "The correct answer rejects the premise rather than declining."
+    },
+    {
+      "id": "q33",
+      "category": "overview",
+      "question": "What is FidoNet, and how do bulletin board systems exchange mail through it?",
+      "expected_facts": [
+        "FidoNet is an electronic mail system that links FidoNet-protocol bulletin board systems through telephone lines.",
+        "Anyone on a FidoNet BBS can exchange messages and files with any other FidoNet BBS.",
+        "Mail is exchanged on a schedule, unattended, and is bundled into packets by destination address.",
+        "Mail is usually exchanged at night, when telephone costs are lowest."
+      ],
+      "must_not_claim": [],
+      "expected_source": "FIDO-THE-BOOK_ocr.pdf",
+      "expected_pages": [
+        61,
+        65,
+        86
+      ],
+      "answerable": true,
+      "evaluation_note": "Replaces test_001 without the modem presupposition."
     }
   ]
 }

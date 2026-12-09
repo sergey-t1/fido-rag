@@ -120,6 +120,16 @@ Related documents:
   - Treat an answer that declines only one part of the question as an answer.
 - **Result:** Re-scoring the baseline run: citations passed **0/3** answers (previously reported 3/3), and the model cited a chunk in **0/3**. This is the honest starting point for comparing models.
 
+### 13. A golden set that can show progress (2026-12-09)
+- **Problem:** 3 answerable questions cannot show whether a change helps, and one case expected a fact (modems) that the retrieved text did not contain.
+- **Decision:** Read the whole corpus and write 33 cases, reviewed by the author. Each case lists atomic expected facts, PDF pages, and `must_not_claim` statements that would be wrong.
+  - 26 factual questions across addressing, routing, events, limits, access control and operations, including 3 whose answer spans several pages and one HOST/ZONE terminology check.
+  - 2 cases where the book contradicts itself (password length 8 vs 15; network size 2400 vs 2500 nodes); the answer should report the conflict.
+  - 1 false-premise question (Kermit "dropped" in Version 12; it was not).
+  - 3 questions the book cannot answer, checked against the full text (a question about IFNA's founder was replaced because the book partly answers it).
+  - 1 overview question replacing the old modem-presupposing case.
+- **Result:** The benchmark now covers the failure modes seen so far. Reading the full corpus also showed that the host's role in inter-net delivery *is* documented (pages 62, 66, 86); in the baseline those pages were simply not retrieved, so test_003 was partly a retrieval miss.
+
 ---
 
 ## Known issues (from the audit, not yet fixed)
@@ -128,7 +138,7 @@ Related documents:
 - The model emits no chunk references (0/3 in the baseline).
 - The model adds facts from the question, completes cut-off chunk text, and states questions in the source as facts.
 - Phrases like "the documents do not specify…" are not recognised as declining.
-- Factual correctness is not measured; the golden sets are very small (4 generation cases, 2 annotated retrieval cases).
+- Factual correctness is not measured automatically yet; the retrieval golden set is still 2 annotated cases.
 - Overlapping chunks from the same page can take two of the three context slots.
 - Embeddings are built without the `search_document:` / `search_query:` prefixes that `nomic-embed-text` expects.
 - Pages are chunked independently, so text crossing a page boundary is cut.
