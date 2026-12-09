@@ -57,6 +57,9 @@ class GenerationEvaluationTests(unittest.TestCase):
 
         generate.assert_called_once()
         self.assertFalse(evaluations[0]["citation_validation"]["missing"])
+        self.assertFalse(evaluations[0]["citation_validation"]["required"])
+        self.assertEqual(evaluations[0]["citation_validation"]["status"], "not_required")
+        self.assertIsNone(evaluations[0]["citation_validation"]["passed"])
         self.assertEqual(evaluations[0]["answer"], generate.return_value)
         self.assertTrue(evaluations[0]["abstained"])
         self.assertTrue(evaluations[0]["abstention_match"])
