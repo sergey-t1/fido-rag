@@ -12,7 +12,7 @@ Build a credible, demonstrable Applied AI / LLM engineering project around retri
 
 The objective is a focused portfolio project that demonstrates practical LLM application engineering—not an open-ended ML research project.
 
-## Current Snapshot — 2026-12-09
+## Current Snapshot — 2026-12-09 (updated)
 
 **Overall status:** Functional RAG pipeline; retrieval has a small positive benchmark baseline; generation reliability is the current blocker.
 
@@ -83,8 +83,17 @@ Citation validation:
 ### In progress
 
 - [ ] Make generation preserve factual relationships and exact technical formats.
-- [ ] Make citation output deterministic and traceable to retrieved evidence.
+- [x] Implement deterministic citation rendering from model-selected retrieved-chunk references (CI verification pending).
 - [ ] Improve evaluation so the benchmark exposes factual regressions, not just citation syntax and abstention phrases.
+
+### Latest implementation iteration — 2026-12-09
+
+- Changed the generation context to label retrieved chunks with stable one-based references (`[1]`, `[2]`, etc.).
+- Updated the prompt to ask the model to attach supporting chunk references to factual paragraphs instead of generating filenames and page numbers.
+- Added application-side rendering that maps valid references to source filenames and original PDF pages from retrieved metadata.
+- Invalid references are preserved so the existing citation validator can flag the answer as missing/invalid evidence rather than silently inventing a source.
+- Added unit tests for valid, invalid, and repeated references, plus context numbering.
+- **Verification status:** CI was triggered for the new commits and is still pending at the time of this journal update. The local Ollama generation evaluation has not yet been rerun with this implementation.
 
 ### Not started
 
@@ -104,16 +113,16 @@ Citation validation:
 
 ## Next Steps
 
-1. Replace free-form source/page citation generation with a constrained evidence-reference flow: label retrieved chunks, require the model to identify supporting chunk references, validate those references, and render source/page citations in application code.
-2. Add a regression check for the exact HOST/ZONE distinction and the malformed address observed in the latest run. Clearly label these as benchmark-specific assertions, not a general semantic evaluator.
-3. Re-run all four generation cases locally and compare factual grounding, citation traceability, and abstention with this baseline.
-4. If factual errors persist, test a more capable locally available generation model before adding more prompt complexity.
+1. Verify the new unit tests and CI run for deterministic evidence-reference rendering.
+2. Re-run all four generation cases locally and check whether the model selects valid evidence references; citation traceability should now be rendered by application code.
+3. Review whether the HOST/ZONE contradiction and malformed address are fixed. If not, test a more capable locally available generation model rather than adding more prompt complexity.
+4. Add benchmark-specific regression checks for the observed HOST/ZONE mapping and address shape; do not present these as a general semantic evaluator.
 5. Once generation is stable, move to production-readiness and portfolio presentation.
 
 ## Latest Verified Repository Check
 
 - Working branch: `feature/generation-evaluation`.
 - Pull request: [#2 — Add generation evaluation and citation validation](https://github.com/sergey-t1/fido-rag/pull/2).
-- Latest verified commit: `2a4d1ac487f9971e785ef7c3fbdf106120654302`.
-- CI: 37 unit tests passed on that commit.
+- Latest verified CI commit before the citation-reference iteration: `2a4d1ac487f9971e785ef7c3fbdf106120654302` (37 tests passed).
+- Latest working-branch commit: `1b13200ab968a72ff9e9018f31104e150b06da67` (citation-reference implementation; CI pending at journal update).
 - No changes have been made to `main`; the PR has not been merged.
