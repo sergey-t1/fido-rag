@@ -21,7 +21,7 @@ Related documents:
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | Make citations measurable (model-cited vs fallback), then simplify the prompt and compare against the baseline |
+| Next step | Make citations measurable, then expand the evaluation and compare generation models |
 
 ---
 
@@ -96,6 +96,20 @@ Related documents:
   - The unanswerable question was declined correctly.
 - **Consequence:** Prompt changes cannot be judged while the report hides whether the model cited anything. Citations are therefore fixed and made measurable before the prompt is changed.
 
+### 11. Architecture review against current practice (2026-12-09)
+- **Problem:** Development was slow. Before continuing, check whether earlier choices, not only bugs, were the cause.
+- **Constraints:** Fully local (no cloud models), 32 GB RAM.
+- **Kept:** Local Ollama stack (no API keys, reproducible demo); exact FAISS search (191 chunks do not need a vector database); page metadata; application-owned citations; separate retrieval and generation evaluation.
+- **Found:**
+  - **Evaluation is the main reason progress was slow.** 3 answerable cases and regex checks cannot show whether a change helps, so changes were judged from single runs.
+  - **The generation model is too weak and outdated.** `qwen2.5:3b` ignores most prompt rules in the baseline; newer local models fit in 32 GB.
+  - **Bug: embeddings are built without task prefixes.** `nomic-embed-text` expects `search_document:` on indexed text and `search_query:` on queries; neither is sent.
+  - **Retrieval is minimal.** Top-3 dense search with no keyword search, no reranking and no de-duplication, although the corpus relies on exact terms such as `HOST` and `NODELIST.BBS`.
+  - **Prompt-only control.** Twelve prose rules for a small model; structured output (a JSON schema of claims with chunk references) would enforce citations.
+  - **Chunking.** Pages are split independently, so sentences crossing a page boundary are cut; the OCR text is noisy.
+  - **Packaging.** Scripts without configuration, API or container setup.
+- **Decision:** Measure before optimising, and choose the model before tuning the prompt. New order: measurable citations → larger golden set with automatic fact checks by a local judge model → model comparison → retrieval fixes → prompt and structured output → packaging in a separate PR.
+
 ---
 
 ## Known issues (from the audit, not yet fixed)
@@ -107,10 +121,14 @@ Related documents:
 - Phrases like "the documents do not specify…" are not recognised as declining.
 - Factual correctness is not measured; the golden sets are very small (4 generation cases, 2 annotated retrieval cases).
 - Overlapping chunks from the same page can take two of the three context slots.
+- Embeddings are built without the `search_document:` / `search_query:` prefixes that `nomic-embed-text` expects.
+- Pages are chunked independently, so text crossing a page boundary is cut.
 
 ## Next steps
 
 1. Citations: report model-cited and fallback citations separately, support `[1, 2]`, render references at paragraph end.
-2. Prompt: remove benchmark-specific content and reduce the rules; compare against the baseline.
-3. Evaluation: more cases, fact-level checks, several runs per case with pass rates.
-4. Separate PR: README, architecture and setup documentation.
+2. Evaluation: about 30 golden questions, automatic fact checks by a local judge model, several runs per case.
+3. Model comparison: configurable model; compare `qwen2.5:3b` with current local models that fit in 32 GB.
+4. Retrieval: embedding prefixes, de-duplication, hybrid keyword + vector search, reranking.
+5. Prompt and structured output for the chosen model.
+6. Separate PR: README, architecture and setup documentation.
