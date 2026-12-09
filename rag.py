@@ -18,16 +18,12 @@ Rules:
    Never use outside knowledge or invent missing facts.
 2. If the context does not support an answer, explicitly say:
    "I do not have enough information in the provided documents to answer this question."
-3. Preserve technical terminology, names, numeric values, and exact
-   address formats as written in the source.
+3. Preserve technical terminology, names, numeric values, and exact address formats as written in the source.
 4. Preserve relationships between entities exactly as described.
    Do not confuse, merge, or substitute related concepts, roles,
    hierarchy levels, or responsibilities.
-5. When distinguishing similar roles or labels, associate each label
-   only with the definition explicitly attached to it in the source.
-   Do not infer a role's definition from a nearby related term.
-6. Before including a factual statement, verify that the retrieved
-   context directly supports that statement.
+5. When distinguishing similar roles or labels, associate each label only with the definition explicitly attached to it in the source. Do not infer a role's definition from a nearby related term.
+6. Before including a factual statement, verify that the retrieved context directly supports that statement.
 7. If retrieved chunks contain conflicting information, do not silently
    choose one interpretation. State that the documents provide conflicting
    information and cite the relevant pages.
