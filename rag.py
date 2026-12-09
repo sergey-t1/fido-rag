@@ -2,6 +2,7 @@ from datetime import datetime
 
 
 from citation_validation import render_evidence_references
+from generation_context import build_context
 from experiment_log import record_experiment
 from retrieval import load_index, search
 
@@ -37,22 +38,6 @@ Rules:
     convert valid chunk references into source/page citations.
 11. Do not include references when abstaining because the context is insufficient.
 """
-
-
-def build_context(results):
-    context_parts = []
-
-    for reference, result in enumerate(results, start=1):
-        chunk = result["chunk"]
-        metadata = chunk["metadata"]
-
-        context_parts.append(
-            f"[{reference}] Source: {metadata['source']}\n"
-            f"Page: {metadata['page']}\n"
-            f"Content:\n{chunk['text']}"
-        )
-
-    return "\n\n---\n\n".join(context_parts)
 
 
 def generate_answer(question, results):
