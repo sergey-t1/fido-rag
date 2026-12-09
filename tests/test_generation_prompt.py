@@ -27,7 +27,7 @@ class GenerationPromptTests(unittest.TestCase):
                 self.assertIn(instruction, source)
 
     def test_context_assigns_stable_one_based_references_to_retrieved_chunks(self):
-        from rag import build_context
+        from generation_context import build_context
 
         results = [
             {
