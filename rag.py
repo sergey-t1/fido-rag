@@ -50,12 +50,12 @@ def build_context(results):
         metadata = chunk["metadata"]
 
         context_parts.append(
-            f"Source: {metadata['source']}\\n"
-            f"Page: {metadata['page']}\\n"
-            f"Content:\\n{chunk['text']}"
+            f"Source: {metadata['source']}\n"
+            f"Page: {metadata['page']}\n"
+            f"Content:\n{chunk['text']}"
         )
 
-    return "\\n\\n---\\n\\n".join(context_parts)
+    return "\n\n---\n\n".join(context_parts)
 
 
 def generate_answer(question, results):
@@ -94,7 +94,7 @@ def main():
     print("Enter a question (type 'exit' to quit).")
 
     while True:
-        question = input("\\nQuestion: ").strip()
+        question = input("\nQuestion: ").strip()
 
         if question.lower() in {"exit", "quit", "q"}:
             break
@@ -145,7 +145,7 @@ def main():
             timestamp=timestamp,
         )
 
-        print("\\nAnswer:")
+        print("\nAnswer:")
         print(answer)
 
 
