@@ -67,6 +67,7 @@ def print_report(evaluations, top_k):
     print(f"Generation Evaluation (retrieval K={top_k})")
     print("Factual correctness and completeness require manual review.")
     print("Citation validation checks traceability only; it does not prove correctness.")
+    print("Fallback citations list retrieved sources; they do not establish claim-level support.")
     print("Abstention matching is a phrase-based signal, not a semantic correctness score.")
 
     for evaluation in evaluations:
@@ -106,10 +107,12 @@ def print_report(evaluations, top_k):
         print(f"- Malformed citations: {'Yes' if citation_result['malformed'] else 'No'}")
         if citation_result["citations"]:
             for citation in citation_result["citations"]:
-                status = "supported by retrieved context" if citation["supported"] else "NOT in retrieved context"
+                status = "present in retrieved context" if citation["supported"] else "NOT in retrieved context"
                 print(f"- {citation['source']} / page {citation['page']}: {status}")
         else:
             print("- No source/page citations parsed.")
+        if citation_result["invalid_references"]:
+            print(f"- Invalid chunk references: {citation_result['invalid_references']}")
         if citation_result["unsupported"]:
             print("- Unsupported citations are listed above.")
 
