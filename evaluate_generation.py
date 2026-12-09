@@ -111,8 +111,8 @@ def print_report(evaluations, top_k):
                 print(f"- {citation['source']} / page {citation['page']}: {status}")
         else:
             print("- No source/page citations parsed.")
-        if citation_result["invalid_references"]:
-            print(f"- Invalid chunk references: {citation_result['invalid_references']}")
+        if citation_result.get("invalid_references"):
+            print(f"- Invalid chunk references: {citation_result.get('invalid_references', [])}")
         if citation_result["unsupported"]:
             print("- Unsupported citations are listed above.")
 
