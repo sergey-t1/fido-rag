@@ -10,11 +10,15 @@ class GenerationPromptTests(unittest.TestCase):
 
         required_instructions = (
             "exclusively from the retrieved document context",
-            "Do not use outside knowledge or invent missing facts",
+            "Never use outside knowledge or invent missing facts",
             "explicitly say",
             "Preserve technical terminology",
             "exact address formats",
-            "exact source filename and original PDF page",
+            "Preserve relationships between entities exactly as described",
+            "associate each label only with the definition explicitly attached to it",
+            "verify that the retrieved context directly supports that statement",
+            "conflicting information",
+            "exact source filename and",
             "Never cite a source or page that is not present",
         )
         for instruction in required_instructions:
