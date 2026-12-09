@@ -53,8 +53,30 @@ def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k):
     return evaluations
 
 
+def _format_options(options):
+    return ", ".join(f"{key}={value}" for key, value in sorted(options.items()))
+
+
+def _print_generation_details(generation):
+    if generation.raw_answer.strip() != generation.answer.strip():
+        print("Raw model output (before citation rendering):")
+        print(generation.raw_answer)
+    print(
+        f"Tokens: prompt={generation.prompt_tokens}, "
+        f"completion={generation.completion_tokens}, "
+        f"done_reason={generation.done_reason}"
+    )
+    if generation.duration_ms is not None:
+        print(f"Latency: {generation.duration_ms:.0f} ms")
+    if generation.context_limit_reached:
+        print("WARNING: prompt filled the context window; context may have been truncated.")
+
+
 def print_report(evaluations, top_k):
     print(f"Generation Evaluation (retrieval K={top_k})")
+    if evaluations:
+        generation = evaluations[0]["generation"]
+        print(f"Model: {generation.model} ({_format_options(generation.options)})")
     print("Factual correctness and completeness require manual review.")
     print("Citation validation checks traceability only; it does not prove correctness.")
     print("Fallback citations list retrieved sources; they do not establish claim-level support.")
@@ -91,6 +113,7 @@ def print_report(evaluations, top_k):
 
         print("Generated answer:")
         print(evaluation["answer"])
+        _print_generation_details(evaluation["generation"])
         print("Citation validation:")
         if not citation_result["required"]:
             print("- Status: Not required (model abstained)")

@@ -93,6 +93,7 @@ class GenerationEvaluationTests(unittest.TestCase):
             "test_case": make_case(),
             "retrieved": [make_result()],
             "answer": answer,
+            "generation": make_generation(answer),
             "abstained": False,
             "abstention_match": True,
             "citation_validation": validate_citations(answer, [make_result()]),
@@ -116,6 +117,7 @@ class GenerationEvaluationTests(unittest.TestCase):
             "test_case": make_case(answerable=False),
             "retrieved": [make_result()],
             "answer": answer,
+            "generation": make_generation(answer),
             "abstained": True,
             "abstention_match": True,
             "citation_validation": validate_citations(answer, [make_result()]),
@@ -125,6 +127,38 @@ class GenerationEvaluationTests(unittest.TestCase):
             evaluate_generation.print_report([evaluation], top_k=3)
 
         self.assertIn("Status: Not required (model abstained)", output.getvalue())
+
+    def test_report_shows_configuration_usage_and_raw_output(self):
+        answer = "A broad geographic area.\nSource: book.pdf\nPage: 63"
+        generation = Generation(
+            answer=answer,
+            raw_answer="A broad geographic area [1].",
+            model="qwen2.5:3b",
+            options={"temperature": 0, "seed": 42, "num_ctx": 8192},
+            prompt_tokens=8192,
+            completion_tokens=12,
+            duration_ms=1234.4,
+            done_reason="stop",
+        )
+        evaluation = {
+            "test_case": make_case(),
+            "retrieved": [make_result()],
+            "answer": answer,
+            "generation": generation,
+            "abstained": False,
+            "abstention_match": True,
+            "citation_validation": validate_citations(answer, [make_result()]),
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            evaluate_generation.print_report([evaluation], top_k=3)
+
+        report = output.getvalue()
+        self.assertIn("Model: qwen2.5:3b (num_ctx=8192, seed=42, temperature=0)", report)
+        self.assertIn("Raw model output (before citation rendering):\nA broad geographic area [1].", report)
+        self.assertIn("Tokens: prompt=8192, completion=12, done_reason=stop", report)
+        self.assertIn("Latency: 1234 ms", report)
+        self.assertIn("context may have been truncated", report)
 
     def test_golden_set_loader_validates_and_loads_cases(self):
         payload = {"test_cases": [make_case(), make_case(answerable=False)]}
