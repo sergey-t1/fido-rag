@@ -78,7 +78,9 @@ class CitationValidationTests(unittest.TestCase):
         answer = "I do not have enough information in the provided documents to answer this question."
         result = validate_citations(answer, make_results(("book.pdf", 63)))
         self.assertFalse(result["missing"])
-        self.assertFalse(result["passed"])
+        self.assertFalse(result["required"])
+        self.assertEqual(result["status"], "not_required")
+        self.assertIsNone(result["passed"])
         self.assertEqual(render_evidence_references(answer, make_results(("book.pdf", 63))), answer)
 
     def test_valid_chunk_reference_is_rendered_from_retrieved_metadata(self):
