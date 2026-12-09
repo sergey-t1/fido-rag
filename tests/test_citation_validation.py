@@ -1,6 +1,6 @@
 import unittest
 
-from citation_validation import validate_citations
+from citation_validation import render_evidence_references, validate_citations
 
 
 def make_results(*pairs):
@@ -81,6 +81,30 @@ class CitationValidationTests(unittest.TestCase):
         )
         self.assertFalse(result["missing"])
         self.assertFalse(result["passed"])
+
+    def test_valid_chunk_reference_is_rendered_from_retrieved_metadata(self):
+        results = make_results(("book.pdf", 63), ("manual.pdf", 12))
+        answer = render_evidence_references("The zone is broad [1].", results)
+        self.assertEqual(answer, "The zone is broad\nSource: book.pdf\nPage: 63.")
+
+        validation = validate_citations(answer, results)
+        self.assertTrue(validation["passed"])
+
+    def test_invalid_chunk_reference_is_preserved_and_fails_validation(self):
+        results = make_results(("book.pdf", 63))
+        answer = render_evidence_references("Unsupported claim [2].", results)
+        self.assertEqual(answer, "Unsupported claim [2].")
+        self.assertTrue(validate_citations(answer, results)["missing"])
+
+    def test_repeated_valid_references_render_to_retrieved_pages(self):
+        results = make_results(("book.pdf", 63), ("book.pdf", 69))
+        answer = render_evidence_references("First claim [1]. Second claim [2].", results)
+        validation = validate_citations(answer, results)
+        self.assertEqual(
+            [(item["source"], item["page"]) for item in validation["citations"]],
+            [("book.pdf", 63), ("book.pdf", 69)],
+        )
+        self.assertTrue(validation["passed"])
 
 
 if __name__ == "__main__":
