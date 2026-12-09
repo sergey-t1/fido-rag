@@ -69,6 +69,7 @@ def render_evidence_references(answer, results):
         return f"\nSource: {source}\nPage: {page}"
 
     rendered = _REFERENCE_PATTERN.sub(replace_reference, answer)
+    rendered = re.sub(r"(?<!\\S) +\\nSource:", "\\nSource:", rendered)
     return rendered.strip()
 
 
