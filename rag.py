@@ -1,33 +1,11 @@
 from datetime import datetime
 
-
-from citation_validation import render_evidence_references
-from generation_context import build_messages
 from experiment_log import record_experiment
+from generation import generate_answer
 from retrieval import load_index, search
 
 
-OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
-GENERATION_MODEL = "qwen2.5:3b"
 TOP_K = 3
-
-
-def generate_answer(question, results):
-    import requests
-
-    response = requests.post(
-        OLLAMA_CHAT_URL,
-        json={
-            "model": GENERATION_MODEL,
-            "messages": build_messages(question, results),
-            "stream": False,
-        },
-        timeout=180,
-    )
-    response.raise_for_status()
-
-    raw_answer = response.json()["message"]["content"]
-    return render_evidence_references(raw_answer, results)
 
 
 def main():
@@ -69,7 +47,7 @@ def main():
             continue
 
         try:
-            answer = generate_answer(question, results)
+            generation = generate_answer(question, results)
         except Exception as error:
             record_experiment(
                 question,
@@ -84,12 +62,12 @@ def main():
             question,
             results,
             generation_status="Yes",
-            answer=answer,
+            answer=generation.answer,
             timestamp=timestamp,
         )
 
         print("\nAnswer:")
-        print(answer)
+        print(generation.answer)
 
 
 if __name__ == "__main__":

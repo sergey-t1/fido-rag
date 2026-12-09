@@ -37,13 +37,15 @@ def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k):
     evaluations = []
     for case in test_cases:
         results = search_fn(case["question"], index, chunks, top_k=top_k)
-        answer = generate_fn(case["question"], results)
+        generation = generate_fn(case["question"], results)
+        answer = generation.answer
         citations = validate_citations(answer, results)
         abstained = is_abstention(answer)
         evaluations.append({
             "test_case": case,
             "retrieved": results,
             "answer": answer,
+            "generation": generation,
             "abstained": abstained,
             "abstention_match": abstained == (not case["answerable"]),
             "citation_validation": citations,
@@ -110,7 +112,8 @@ def print_report(evaluations, top_k):
 
 def main():
     # Import runtime dependencies lazily so unit tests do not require FAISS or Ollama.
-    from rag import TOP_K, generate_answer
+    from generation import generate_answer
+    from rag import TOP_K
     from retrieval import load_index, search
 
     index, chunks = load_index()

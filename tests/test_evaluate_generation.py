@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import evaluate_generation
+from generation import GENERATION_OPTIONS, Generation
 from citation_validation import validate_citations
 
 
@@ -19,6 +20,15 @@ def make_case(answerable=True):
         "expected_pages": [63],
         "answerable": answerable,
     }
+
+
+def make_generation(answer):
+    return Generation(
+        answer=answer,
+        raw_answer=answer,
+        model="qwen2.5:3b",
+        options=dict(GENERATION_OPTIONS),
+    )
 
 
 def make_result():
@@ -34,7 +44,7 @@ def make_result():
 class GenerationEvaluationTests(unittest.TestCase):
     def test_answerable_case_runs_retrieval_and_generation(self):
         search = Mock(return_value=[make_result()])
-        generate = Mock(return_value="A broad geographic area.\nSource: book.pdf\nPage: 63")
+        generate = Mock(return_value=make_generation("A broad geographic area.\nSource: book.pdf\nPage: 63"))
 
         evaluations = evaluate_generation.evaluate_cases(
             [make_case()], object(), [], search, generate, top_k=3
@@ -48,9 +58,8 @@ class GenerationEvaluationTests(unittest.TestCase):
 
     def test_unanswerable_case_still_runs_generation_for_abstention_check(self):
         search = Mock(return_value=[make_result()])
-        generate = Mock(
-            return_value="I do not have enough information in the provided documents to answer this question."
-        )
+        abstention = "I do not have enough information in the provided documents to answer this question."
+        generate = Mock(return_value=make_generation(abstention))
 
         evaluations = evaluate_generation.evaluate_cases(
             [make_case(answerable=False)], object(), [], search, generate, top_k=3
@@ -61,7 +70,7 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertFalse(evaluations[0]["citation_validation"]["required"])
         self.assertEqual(evaluations[0]["citation_validation"]["status"], "not_required")
         self.assertIsNone(evaluations[0]["citation_validation"]["passed"])
-        self.assertEqual(evaluations[0]["answer"], generate.return_value)
+        self.assertEqual(evaluations[0]["answer"], abstention)
         self.assertTrue(evaluations[0]["abstained"])
         self.assertTrue(evaluations[0]["abstention_match"])
 
@@ -71,7 +80,7 @@ class GenerationEvaluationTests(unittest.TestCase):
             object(),
             [],
             Mock(return_value=[make_result()]),
-            Mock(return_value="The zone identifies a geographic area."),
+            Mock(return_value=make_generation("The zone identifies a geographic area.")),
             top_k=3,
         )[0]
 
