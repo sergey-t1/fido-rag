@@ -7,8 +7,11 @@ wording: wording is tuned against the generation Golden Set, not unit tests.
 
 import unittest
 
-from citation_validation import render_evidence_references, validate_citations
-from evaluate_generation import is_abstention
+from citation_validation import (
+    is_abstention,
+    render_evidence_references,
+    validate_citations,
+)
 from generation_context import (
     ABSTENTION_MESSAGE,
     NO_CONTEXT_PLACEHOLDER,

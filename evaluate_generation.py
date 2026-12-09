@@ -2,23 +2,11 @@
 
 import json
 from pathlib import Path
-import re
 
-from citation_validation import validate_citations
+from citation_validation import is_abstention, validate_citations
 
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "generation_golden_set.json"
-_ABSTENTION_PATTERN = re.compile(
-    r"\b(?:i do not have enough information|"
-    r"the provided context does not contain|"
-    r"cannot answer from the provided context|"
-    r"not enough information in the provided documents)\b",
-    re.IGNORECASE,
-)
-
-
-def is_abstention(answer):
-    return bool(_ABSTENTION_PATTERN.search(answer or ""))
 
 
 def load_generation_golden_set(path=GOLDEN_SET_PATH):

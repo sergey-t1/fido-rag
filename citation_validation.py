@@ -20,6 +20,11 @@ _ABSTENTION_PATTERN = re.compile(
 )
 
 
+def is_abstention(answer):
+    """Phrase-based signal that the model declined to answer; not a semantic check."""
+    return bool(_ABSTENTION_PATTERN.search(answer or ""))
+
+
 def _context_source_pages(results):
     """Return unique source/page pairs in retrieval order."""
     pairs = []
@@ -42,7 +47,7 @@ def render_evidence_references(answer, results):
     visible and are rejected by validate_citations.
     """
     answer = (answer or "").strip()
-    if not answer or _ABSTENTION_PATTERN.search(answer):
+    if not answer or is_abstention(answer):
         return answer
 
     references = list(_REFERENCE_PATTERN.finditer(answer))
@@ -102,8 +107,8 @@ def validate_citations(answer, results):
         if int(match.group("reference")) < 1
         or int(match.group("reference")) > len(results)
     ]
-    is_abstention = bool(_ABSTENTION_PATTERN.search(answer))
-    has_document_claim = bool(answer.strip()) and not is_abstention
+    abstained = is_abstention(answer)
+    has_document_claim = bool(answer.strip()) and not abstained
     missing = has_document_claim and not citations
     required = has_document_claim
     passed = (
