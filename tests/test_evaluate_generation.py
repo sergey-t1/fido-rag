@@ -1,0 +1,120 @@
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import Mock
+
+import evaluate_generation
+
+
+def make_case(answerable=True):
+    return {
+        "id": "case_001",
+        "question": "What does the zone identify?",
+        "expected_facts": ["A broad geographic area."],
+        "expected_source": "book.pdf",
+        "expected_pages": [63],
+        "answerable": answerable,
+    }
+
+
+def make_result():
+    return {
+        "score": 0.9,
+        "chunk": {
+            "text": "The zone represents a vast geographic area.",
+            "metadata": {"source": "book.pdf", "page": 63},
+        },
+    }
+
+
+class GenerationEvaluationTests(unittest.TestCase):
+    def test_answerable_case_runs_retrieval_and_generation(self):
+        search = Mock(return_value=[make_result()])
+        generate = Mock(return_value="A broad geographic area.\nSource: book.pdf\nPage: 63")
+
+        evaluations = evaluate_generation.evaluate_cases(
+            [make_case()], object(), [], search, generate, top_k=3
+        )
+
+        search.assert_called_once()
+        generate.assert_called_once_with(make_case()["question"], [make_result()])
+        self.assertTrue(evaluations[0]["citation_validation"]["passed"])
+        self.assertFalse(evaluations[0]["abstained"])
+        self.assertTrue(evaluations[0]["abstention_match"])
+
+    def test_unanswerable_case_still_runs_generation_for_abstention_check(self):
+        search = Mock(return_value=[make_result()])
+        generate = Mock(
+            return_value="I do not have enough information in the provided documents to answer this question."
+        )
+
+        evaluations = evaluate_generation.evaluate_cases(
+            [make_case(answerable=False)], object(), [], search, generate, top_k=3
+        )
+
+        generate.assert_called_once()
+        self.assertFalse(evaluations[0]["citation_validation"]["missing"])
+        self.assertFalse(evaluations[0]["citation_validation"]["required"])
+        self.assertEqual(evaluations[0]["citation_validation"]["status"], "not_required")
+        self.assertIsNone(evaluations[0]["citation_validation"]["passed"])
+        self.assertEqual(evaluations[0]["answer"], generate.return_value)
+        self.assertTrue(evaluations[0]["abstained"])
+        self.assertTrue(evaluations[0]["abstention_match"])
+
+    def test_unanswerable_case_flags_failure_to_abstain(self):
+        evaluation = evaluate_generation.evaluate_cases(
+            [make_case(answerable=False)],
+            object(),
+            [],
+            Mock(return_value=[make_result()]),
+            Mock(return_value="The zone identifies a geographic area."),
+            top_k=3,
+        )[0]
+
+        self.assertFalse(evaluation["abstained"])
+        self.assertFalse(evaluation["abstention_match"])
+
+    def test_report_includes_retrieved_context_and_manual_review_boundary(self):
+        evaluation = {
+            "test_case": make_case(),
+            "retrieved": [make_result()],
+            "answer": "A broad geographic area.\nSource: book.pdf\nPage: 63",
+            "abstained": False,
+            "abstention_match": True,
+            "citation_validation": {
+                "citations": [{"source": "book.pdf", "page": 63, "supported": True}],
+                "missing": False,
+                "malformed": False,
+                "unsupported": [],
+                "passed": True,
+            },
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            evaluate_generation.print_report([evaluation], top_k=3)
+
+        report = output.getvalue()
+        self.assertIn("Factual correctness and completeness require manual review.", report)
+        self.assertIn("Citation validation:", report)
+        self.assertIn("Expected facts for manual review:", report)
+        self.assertIn("book.pdf / page 63", report)
+        self.assertIn("The zone represents a vast geographic area.", report)
+        self.assertIn("Status: Passed", report)
+        self.assertIn("Expected abstention behavior matched: Yes", report)
+
+    def test_golden_set_loader_validates_and_loads_cases(self):
+        payload = {"test_cases": [make_case(), make_case(answerable=False)]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "golden.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            loaded = evaluate_generation.load_generation_golden_set(path)
+
+        self.assertEqual(len(loaded), 2)
+        self.assertFalse(loaded[1]["answerable"])
+
+
+if __name__ == "__main__":
+    unittest.main()
