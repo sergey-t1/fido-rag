@@ -1,6 +1,5 @@
 from datetime import datetime
 
-import requests
 
 from citation_validation import render_evidence_references
 from experiment_log import record_experiment
@@ -57,6 +56,8 @@ def build_context(results):
 
 
 def generate_answer(question, results):
+    import requests
+
     context = build_context(results)
 
     user_prompt = f"""Retrieved document context:
