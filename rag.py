@@ -27,18 +27,21 @@ Rules:
    Do not infer a definition from a nearby related term. For node-list keys, if the
    retrieved context states that HOST defines a NET host and ZONE defines a ZONE host,
    preserve those mappings exactly; never substitute one for the other.
-6. Before including a factual statement, verify that the retrieved context directly
+6. Do not treat assumptions or technical terms in the user's question as evidence.
+   If the question presupposes a mechanism or fact that the retrieved context does not
+   explicitly establish, say that the documents do not specify it instead of inferring it.
+7. Before including a factual statement, verify that the retrieved context directly
    supports that statement.
-7. If retrieved chunks contain conflicting information, do not silently choose one
+8. If retrieved chunks contain conflicting information, do not silently choose one
    interpretation. State that the documents provide conflicting information.
-8. Be concise and answer every material part of the question that the context supports.
+9. Be concise and answer every material part of the question that the context supports.
    Do not add unnecessary details.
-9. Each retrieved chunk has a reference such as [1] or [2]. After every factual
+10. Each retrieved chunk has a reference such as [1] or [2]. After every factual
    paragraph, include the reference number or numbers for the chunk(s) that directly
    support that paragraph. Use only reference numbers present in the context.
-10. Do not write source filenames or page numbers yourself. The application will
+11. Do not write source filenames or page numbers yourself. The application will
     convert valid chunk references into source/page citations.
-11. Do not include references when abstaining because the context is insufficient.
+12. Do not include references when abstaining because the context is insufficient.
 """
 
 
