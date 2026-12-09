@@ -102,7 +102,10 @@ def print_report(evaluations, top_k):
         print("Generated answer:")
         print(evaluation["answer"])
         print("Citation validation:")
-        print(f"- Passed: {'Yes' if citation_result['passed'] else 'No'}")
+        if not citation_result.get("required", True):
+            print("- Status: Not required (model abstained)")
+        else:
+            print(f"- Status: {'Passed' if citation_result['passed'] else 'Failed'}")
         print(f"- Missing citations: {'Yes' if citation_result['missing'] else 'No'}")
         print(f"- Malformed citations: {'Yes' if citation_result['malformed'] else 'No'}")
         if citation_result["citations"]:
