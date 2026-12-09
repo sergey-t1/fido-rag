@@ -3,7 +3,6 @@ from pathlib import Path
 
 import faiss
 import numpy as np
-import requests
 
 
 OLLAMA_URL = "http://localhost:11434/api/embed"
@@ -14,6 +13,8 @@ INDEX_DIR = Path("storage")
 
 
 def generate_embedding(text):
+    import requests
+
     response = requests.post(
         OLLAMA_URL,
         json={
