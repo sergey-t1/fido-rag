@@ -105,20 +105,24 @@ def validate_citations(answer, results):
     is_abstention = bool(_ABSTENTION_PATTERN.search(answer))
     has_document_claim = bool(answer.strip()) and not is_abstention
     missing = has_document_claim and not citations
+    required = has_document_claim
+    passed = (
+        bool(citations)
+        and not missing
+        and not malformed
+        and not invalid_references
+        and all(citation["supported"] for citation in citations)
+    ) if required else None
 
     return {
         "citations": citations,
+        "required": required,
+        "status": ("passed" if passed else "failed") if required else "not_required",
         "missing": missing,
         "malformed": malformed,
         "unsupported": [
             citation for citation in citations if not citation["supported"]
         ],
         "invalid_references": invalid_references,
-        "passed": (
-            bool(citations)
-            and not missing
-            and not malformed
-            and not invalid_references
-            and all(citation["supported"] for citation in citations)
-        ),
+        "passed": passed,
     }
