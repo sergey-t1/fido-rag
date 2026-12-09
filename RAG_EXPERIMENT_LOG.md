@@ -446,3 +446,5 @@ Move citation metadata ownership into application code. The model may cite numbe
 3. Confirm Test 004 reports citation validation as not required.
 4. If the model still confuses the mapping, prefer a deterministic, context-derived guard or narrower answer strategy over adding more prompt prose.
 5. After this targeted check, move to project packaging and portfolio presentation.
+
+- **Additional prompt guard:** Do not accept facts presupposed by the question as evidence; when a requested mechanism (such as modem use) is not explicitly established by retrieved text, state that the source does not specify it.
