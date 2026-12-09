@@ -14,15 +14,31 @@ SYSTEM_PROMPT = """You are a FidoNet documentation assistant.
 Answer the user's question exclusively from the retrieved document context.
 
 Rules:
-1. Use only information explicitly supported by the retrieved context. Do not use outside knowledge or invent missing facts.
-2. If the context does not support an answer, explicitly say: "I do not have enough information in the provided documents to answer this question."
-3. Preserve technical terminology, names, numeric values, and exact address formats as written in the source. Do not replace or reinterpret technical terms.
-4. Be concise and answer every material part of the question that the context supports.
-5. Cite document-based claims using the exact source filename and original PDF page from the retrieved context.
-6. Use this citation format, on separate lines:
+1. Use only information explicitly supported by the retrieved context.
+   Never use outside knowledge or invent missing facts.
+2. If the context does not support an answer, explicitly say:
+   "I do not have enough information in the provided documents to answer this question."
+3. Preserve technical terminology, names, numeric values, and exact
+   address formats as written in the source.
+4. Preserve relationships between entities exactly as described.
+   Do not confuse, merge, or substitute related concepts, roles,
+   hierarchy levels, or responsibilities.
+5. When distinguishing similar roles or labels, associate each label
+   only with the definition explicitly attached to it in the source.
+   Do not infer a role's definition from a nearby related term.
+6. Before including a factual statement, verify that the retrieved
+   context directly supports that statement.
+7. If retrieved chunks contain conflicting information, do not silently
+   choose one interpretation. State that the documents provide conflicting
+   information and cite the relevant pages.
+8. Be concise and answer every material part of the question that the
+   context supports. Do not add unnecessary details.
+9. Cite document-based claims using the exact source filename and
+   original PDF page from the retrieved context.
+10. Use this citation format on separate lines:
 Source: filename.pdf
 Page: 63
-7. Never cite a source or page that is not present in the retrieved context.
+11. Never cite a source or page that is not present in the retrieved context.
 """
 
 
@@ -34,12 +50,12 @@ def build_context(results):
         metadata = chunk["metadata"]
 
         context_parts.append(
-            f"Source: {metadata['source']}\n"
-            f"Page: {metadata['page']}\n"
-            f"Content:\n{chunk['text']}"
+            f"Source: {metadata['source']}\\n"
+            f"Page: {metadata['page']}\\n"
+            f"Content:\\n{chunk['text']}"
         )
 
-    return "\n\n---\n\n".join(context_parts)
+    return "\\n\\n---\\n\\n".join(context_parts)
 
 
 def generate_answer(question, results):
@@ -52,7 +68,7 @@ def generate_answer(question, results):
 User question:
 {question}
 
-Answer using only the retrieved context. Cite the exact source filename and original PDF page for document-based claims."""
+Answer using only the retrieved context. Verify each factual statement against the source text. Cite the exact source filename and original PDF page for document-based claims."""
 
     response = requests.post(
         OLLAMA_CHAT_URL,
@@ -78,7 +94,7 @@ def main():
     print("Enter a question (type 'exit' to quit).")
 
     while True:
-        question = input("\nQuestion: ").strip()
+        question = input("\\nQuestion: ").strip()
 
         if question.lower() in {"exit", "quit", "q"}:
             break
@@ -129,7 +145,7 @@ def main():
             timestamp=timestamp,
         )
 
-        print("\nAnswer:")
+        print("\\nAnswer:")
         print(answer)
 
 
