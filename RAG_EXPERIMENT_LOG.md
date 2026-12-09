@@ -401,3 +401,27 @@ Generation completion and the generated answer are recorded per query. Citation 
 2. Manually assess the generated answer and source/page citations; record conclusions only after review.
 3. Run the remaining Golden Set questions and continue appending results without overwriting prior entries.
 <!-- AUTO_NEXT_STEPS_END -->
+
+
+## Generation Reliability — 2026-12-09
+
+### Evaluation Run
+
+- **Environment:** Local Ollama generation evaluation; retrieval K=3.
+- **Test cases:** 4.
+- **Abstention:** Test 004 correctly abstained from answering a personal BBS question not covered by the corpus.
+- **Grounding:** Test 003 now correctly identifies `HOST` as a NET host, not a ZONE host. This resolves the previously observed role-confusion failure.
+- **Addressing:** Test 002 correctly describes Zone, Net, and Node roles. The answer uses "Node" while the source also uses "Fido" for the third address component; preserve this source terminology in future responses.
+- **Citation compliance:** Tests 001–003 emitted no parseable citations. Prompt-only citation instructions are therefore insufficient.
+- **Remaining factual concern:** Test 001 includes details about protocol behavior and efficiency that require claim-by-claim review against retrieved chunks. Fluent output is not evidence of grounding.
+
+### Engineering Decision
+
+Move citation metadata ownership into application code. The model may cite numbered retrieved chunks, but it must not author source filenames or page numbers. If it omits chunk references, the application will append a clearly labelled **Retrieved sources** list using unique source/page pairs from the actual retrieval results. This provides traceability only; it does not claim that every listed page supports every sentence. Invalid model references remain visible and cause validation failure. Abstentions receive no citations.
+
+### Next Steps
+
+1. Run the updated citation unit tests and full test suite.
+2. Re-run the four local generation Golden Set cases and inspect citation output.
+3. Manually review Test 001 for unsupported claims and tighten answer scope if needed.
+4. Once generation reliability is stable, move to README, architecture documentation, and portfolio presentation rather than expanding the benchmark indefinitely.
