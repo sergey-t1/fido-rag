@@ -75,26 +75,26 @@ class CitationValidationTests(unittest.TestCase):
         self.assertFalse(result["passed"])
 
     def test_abstention_does_not_require_citation(self):
-        result = validate_citations(
-            "I do not have enough information in the provided documents to answer this question.",
-            make_results(("book.pdf", 63)),
-        )
+        answer = "I do not have enough information in the provided documents to answer this question."
+        result = validate_citations(answer, make_results(("book.pdf", 63)))
         self.assertFalse(result["missing"])
         self.assertFalse(result["passed"])
+        self.assertEqual(render_evidence_references(answer, make_results(("book.pdf", 63))), answer)
 
     def test_valid_chunk_reference_is_rendered_from_retrieved_metadata(self):
         results = make_results(("book.pdf", 63), ("manual.pdf", 12))
         answer = render_evidence_references("The zone is broad [1].", results)
         self.assertEqual(answer, "The zone is broad\nSource: book.pdf\nPage: 63.")
-
-        validation = validate_citations(answer, results)
-        self.assertTrue(validation["passed"])
+        self.assertTrue(validate_citations(answer, results)["passed"])
 
     def test_invalid_chunk_reference_is_preserved_and_fails_validation(self):
         results = make_results(("book.pdf", 63))
         answer = render_evidence_references("Unsupported claim [2].", results)
         self.assertEqual(answer, "Unsupported claim [2].")
-        self.assertTrue(validate_citations(answer, results)["missing"])
+        validation = validate_citations(answer, results)
+        self.assertTrue(validation["missing"])
+        self.assertEqual(validation["invalid_references"], [2])
+        self.assertFalse(validation["passed"])
 
     def test_repeated_valid_references_render_to_retrieved_pages(self):
         results = make_results(("book.pdf", 63), ("book.pdf", 69))
@@ -105,6 +105,25 @@ class CitationValidationTests(unittest.TestCase):
             [("book.pdf", 63), ("book.pdf", 69)],
         )
         self.assertTrue(validation["passed"])
+
+    def test_missing_model_references_fall_back_to_retrieved_sources(self):
+        results = make_results(("book.pdf", 63), ("book.pdf", 63), ("manual.pdf", 12))
+        answer = render_evidence_references("A factual answer without references.", results)
+        self.assertIn("Retrieved sources:", answer)
+        validation = validate_citations(answer, results)
+        self.assertTrue(validation["passed"])
+        self.assertEqual(
+            [(item["source"], item["page"]) for item in validation["citations"]],
+            [("book.pdf", 63), ("manual.pdf", 12)],
+        )
+
+    def test_out_of_range_reference_fails_even_if_another_citation_is_valid(self):
+        results = make_results(("book.pdf", 63))
+        answer = render_evidence_references("Claim [1]. Another claim [9].", results)
+        validation = validate_citations(answer, results)
+        self.assertTrue(validation["citations"][0]["supported"])
+        self.assertEqual(validation["invalid_references"], [9])
+        self.assertFalse(validation["passed"])
 
 
 if __name__ == "__main__":
