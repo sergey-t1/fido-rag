@@ -425,3 +425,24 @@ Move citation metadata ownership into application code. The model may cite numbe
 2. Re-run the four local generation Golden Set cases and inspect citation output.
 3. Manually review Test 001 for unsupported claims and tighten answer scope if needed.
 4. Once generation reliability is stable, move to README, architecture documentation, and portfolio presentation rather than expanding the benchmark indefinitely.
+
+
+## Generation Reliability Follow-up — 2026-12-09
+
+### Local Evaluation Findings
+
+- **Confirmed:** All local unit tests pass after the retrieved-source fallback was added.
+- **Confirmed:** Test 004 abstains correctly when the corpus does not contain the requested personal BBS details.
+- **Confirmed:** Test 003 regressed: despite page 69 explicitly defining `HOST` as a NET host and `ZONE` as a ZONE host, the generated answer called a FidoNet host node a ZONE host.
+- **Confirmed:** Test 001 mentions modems, while the displayed retrieved excerpts establish telephone-line communication but do not explicitly mention modems. This claim is not adequately grounded by the shown context.
+- **Confirmed:** Fallback source/page validation passes for answerable outputs, but only establishes retrieval traceability, not claim-level support.
+- **Decision:** Add an explicit terminology-preservation instruction for the HOST/ZONE mapping and represent citation validation for abstentions as `not_required`, rather than a failed check.
+- **Scope:** Do not alter retrieval configuration, embeddings, chunking, or TOP_K based on these generation-only findings.
+
+### Next Validation
+
+1. Run the full unit test suite.
+2. Re-run `python evaluate_generation.py` and inspect whether Test 003 preserves the HOST/NET-host mapping.
+3. Confirm Test 004 reports citation validation as not required.
+4. If the model still confuses the mapping, prefer a deterministic, context-derived guard or narrower answer strategy over adding more prompt prose.
+5. After this targeted check, move to project packaging and portfolio presentation.
