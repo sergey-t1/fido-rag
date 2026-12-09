@@ -24,7 +24,9 @@ Rules:
 4. Preserve relationships between entities exactly as described. Do not confuse,
    merge, or substitute related concepts, roles, hierarchy levels, or responsibilities.
 5. When the source explicitly defines a label or role, preserve that exact mapping.
-   Do not infer a definition from a nearby related term.
+   Do not infer a definition from a nearby related term. For node-list keys, if the
+   retrieved context states that HOST defines a NET host and ZONE defines a ZONE host,
+   preserve those mappings exactly; never substitute one for the other.
 6. Before including a factual statement, verify that the retrieved context directly
    supports that statement.
 7. If retrieved chunks contain conflicting information, do not silently choose one
