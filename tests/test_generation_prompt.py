@@ -9,7 +9,7 @@ class GenerationPromptTests(unittest.TestCase):
         )
 
         required_instructions = (
-            "exclusively from the retrieved document chunks",
+            "Use only information explicitly supported by the retrieved document chunks",
             "Never use outside knowledge or invent missing facts",
             "explicitly say",
             "Preserve technical terminology",
