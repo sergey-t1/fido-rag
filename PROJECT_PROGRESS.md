@@ -17,11 +17,11 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
-| Tests | 55 unit tests, green in GitHub Actions |
+| Tests | 61 unit tests, green in GitHub Actions |
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | Make citations measurable, then expand the evaluation and compare generation models |
+| Next step | Expand the golden set with automatic fact checks, then compare generation models |
 
 ---
 
@@ -110,14 +110,23 @@ Related documents:
   - **Packaging.** Scripts without configuration, API or container setup.
 - **Decision:** Measure before optimising, and choose the model before tuning the prompt. New order: measurable citations → larger golden set with automatic fact checks by a local judge model → model comparison → retrieval fixes → prompt and structured output → packaging in a separate PR.
 
+### 12. Citations measured on what the model wrote (2026-12-09)
+- **Problem:** Citation checks parsed the rendered answer, which includes the fallback source list added by the application, so every answer passed. References such as `[1, 2]` were not recognised, and rendering inserted citation blocks mid-sentence.
+- **Decision:**
+  - Check citations on the raw model output. An answer passes only when every paragraph that is not a refusal cites at least one valid chunk and no reference is out of range.
+  - Report whether the model cited anything, cited/total paragraphs, cited pages and whether an expected page was cited; add a run summary.
+  - Recognise `[1]`, `[1, 2]`, `[1][2]` and `[1] [2]`.
+  - Render citations once at the end of each paragraph. Label the fallback list "not cited by the model".
+  - Treat an answer that declines only one part of the question as an answer.
+- **Result:** Re-scoring the baseline run: citations passed **0/3** answers (previously reported 3/3), and the model cited a chunk in **0/3**. This is the honest starting point for comparing models.
+
 ---
 
 ## Known issues (from the audit, not yet fixed)
 
 - The system prompt contains the expected answer of benchmark case `test_003`.
-- The model emits no chunk references, and citation validation passes any answer once the fallback source list is appended.
+- The model emits no chunk references (0/3 in the baseline).
 - The model adds facts from the question, completes cut-off chunk text, and states questions in the source as facts.
-- Citation rendering does not handle `[1, 2]` and splits sentences when a reference is mid-sentence.
 - Phrases like "the documents do not specify…" are not recognised as declining.
 - Factual correctness is not measured; the golden sets are very small (4 generation cases, 2 annotated retrieval cases).
 - Overlapping chunks from the same page can take two of the three context slots.
@@ -126,9 +135,8 @@ Related documents:
 
 ## Next steps
 
-1. Citations: report model-cited and fallback citations separately, support `[1, 2]`, render references at paragraph end.
-2. Evaluation: about 30 golden questions, automatic fact checks by a local judge model, several runs per case.
-3. Model comparison: configurable model; compare `qwen2.5:3b` with current local models that fit in 32 GB.
-4. Retrieval: embedding prefixes, de-duplication, hybrid keyword + vector search, reranking.
-5. Prompt and structured output for the chosen model.
-6. Separate PR: README, architecture and setup documentation.
+1. Evaluation: about 30 golden questions, automatic fact checks by a local judge model, several runs per case.
+2. Model comparison: configurable model; compare `qwen2.5:3b` with current local models that fit in 32 GB.
+3. Retrieval: embedding prefixes, de-duplication, hybrid keyword + vector search, reranking.
+4. Prompt and structured output for the chosen model.
+5. Separate PR: README, architecture and setup documentation.

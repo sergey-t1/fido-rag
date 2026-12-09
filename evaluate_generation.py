@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from citation_validation import is_abstention, validate_citations
+from citation_validation import check_citations
 
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "generation_golden_set.json"
@@ -39,8 +39,8 @@ def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k):
         results = search_fn(case["question"], index, chunks, top_k=top_k)
         generation = generate_fn(case["question"], results)
         answer = generation.answer
-        citations = validate_citations(answer, results)
-        abstained = is_abstention(answer)
+        citations = check_citations(generation.raw_answer, results)
+        abstained = citations["abstained"]
         evaluations.append({
             "test_case": case,
             "retrieved": results,
@@ -79,7 +79,7 @@ def print_report(evaluations, top_k):
         print(f"Model: {generation.model} ({_format_options(generation.options)})")
     print("Factual correctness and completeness require manual review.")
     print("Citation validation checks traceability only; it does not prove correctness.")
-    print("Fallback citations list retrieved sources; they do not establish claim-level support.")
+    print("Sources the model did not cite are listed separately and never count as citations.")
     print("Abstention matching is a phrase-based signal, not a semantic correctness score.")
 
     for evaluation in evaluations:
@@ -114,23 +114,48 @@ def print_report(evaluations, top_k):
         print("Generated answer:")
         print(evaluation["answer"])
         _print_generation_details(evaluation["generation"])
-        print("Citation validation:")
+        print("Citations (checked on the raw model output):")
         if not citation_result["required"]:
             print("- Status: Not required (model abstained)")
         else:
-            print(f"- Status: {'Passed' if citation_result['passed'] else 'Failed'}")
-        print(f"- Missing citations: {'Yes' if citation_result['missing'] else 'No'}")
-        print(f"- Malformed citations: {'Yes' if citation_result['malformed'] else 'No'}")
-        if citation_result["citations"]:
-            for citation in citation_result["citations"]:
-                status = "present in retrieved context" if citation["supported"] else "NOT in retrieved context"
-                print(f"- {citation['source']} / page {citation['page']}: {status}")
-        else:
-            print("- No source/page citations parsed.")
+            print(f"- Status: {citation_result['status'].capitalize()}")
+        print(f"- Model cited chunks: {'Yes' if citation_result['model_cited'] else 'No'}")
+        print(
+            f"- Cited paragraphs: {citation_result['cited_paragraphs']}"
+            f"/{citation_result['factual_paragraphs']}"
+        )
+        if citation_result["cited_pages"]:
+            pages = ", ".join(f"{source} p. {page}" for source, page in citation_result["cited_pages"])
+            print(f"- Cited pages: {pages}")
         if citation_result["invalid_references"]:
             print(f"- Invalid chunk references: {citation_result['invalid_references']}")
-        if citation_result["unsupported"]:
-            print("- Unsupported citations are listed above.")
+        if expected_pages and citation_result["required"]:
+            cited_pages = {page for _, page in citation_result["cited_pages"]}
+            hit = bool(cited_pages & set(expected_pages))
+            print(f"- Expected page cited: {'Yes' if hit else 'No'}")
+
+    print_summary(evaluations)
+
+
+def summarize(evaluations):
+    """Counts for comparing runs; correctness still requires manual review."""
+    answered = [e for e in evaluations if e["citation_validation"]["required"]]
+    return {
+        "cases": len(evaluations),
+        "abstention_matched": sum(e["abstention_match"] for e in evaluations),
+        "answered": len(answered),
+        "citations_passed": sum(e["citation_validation"]["status"] == "passed" for e in answered),
+        "model_cited": sum(e["citation_validation"]["model_cited"] for e in answered),
+    }
+
+
+def print_summary(evaluations):
+    summary = summarize(evaluations)
+    print("\n" + "=" * 72)
+    print("Summary")
+    print(f"- Abstention behaviour matched: {summary['abstention_matched']}/{summary['cases']}")
+    print(f"- Answers with any model citation: {summary['model_cited']}/{summary['answered']}")
+    print(f"- Answers with every paragraph cited: {summary['citations_passed']}/{summary['answered']}")
 
 
 def main():

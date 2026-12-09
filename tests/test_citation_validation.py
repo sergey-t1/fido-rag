@@ -1,6 +1,13 @@
 import unittest
 
-from citation_validation import render_evidence_references, validate_citations
+from citation_validation import (
+    check_citations,
+    is_abstention,
+    render_evidence_references,
+)
+
+
+ABSTENTION = "I do not have enough information in the provided documents to answer this question."
 
 
 def make_results(*pairs):
@@ -15,117 +22,118 @@ def make_results(*pairs):
     ]
 
 
-class CitationValidationTests(unittest.TestCase):
-    def test_valid_separate_line_citation(self):
-        result = validate_citations(
-            "A grounded answer.\nSource: book.pdf\nPage: 63",
-            make_results(("book.pdf", 63)),
-        )
-        self.assertTrue(result["passed"])
-        self.assertEqual(result["citations"], [
-            {"source": "book.pdf", "page": 63, "supported": True}
-        ])
+BOOK_63_69 = make_results(("book.pdf", 63), ("book.pdf", 69))
 
-    def test_valid_same_line_citation(self):
-        result = validate_citations(
-            "Answer. Source: book.pdf / Page: 63",
-            make_results(("book.pdf", 63)),
-        )
-        self.assertTrue(result["passed"])
 
-    def test_missing_citation_for_document_answer(self):
-        result = validate_citations(
-            "The zone identifies a broad geographic area.",
-            make_results(("book.pdf", 63)),
-        )
-        self.assertTrue(result["missing"])
-        self.assertFalse(result["passed"])
+class CheckCitationsTests(unittest.TestCase):
+    def test_every_cited_paragraph_passes(self):
+        result = check_citations("Zone is a country [1].\n\nHOST is a net host [2].", BOOK_63_69)
 
-    def test_wrong_source_is_unsupported(self):
-        result = validate_citations(
-            "Source: other.pdf\nPage: 63",
-            make_results(("book.pdf", 63)),
-        )
-        self.assertEqual(len(result["unsupported"]), 1)
-        self.assertFalse(result["passed"])
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(result["model_cited"])
+        self.assertEqual((result["cited_paragraphs"], result["factual_paragraphs"]), (2, 2))
+        self.assertEqual(result["cited_pages"], [("book.pdf", 63), ("book.pdf", 69)])
 
-    def test_wrong_page_is_unsupported(self):
-        result = validate_citations(
-            "Source: book.pdf\nPage: 64",
-            make_results(("book.pdf", 63)),
-        )
-        self.assertEqual(len(result["unsupported"]), 1)
-        self.assertFalse(result["passed"])
+    def test_uncited_paragraph_fails(self):
+        result = check_citations("Zone is a country [1].\n\nNet is an area.", BOOK_63_69)
 
-    def test_multiple_citations_are_checked_individually(self):
-        result = validate_citations(
-            "Source: book.pdf\nPage: 63\n"
-            "Source: manual.pdf\nPage: 12",
-            make_results(("book.pdf", 63), ("manual.pdf", 12)),
-        )
-        self.assertEqual(len(result["citations"]), 2)
-        self.assertTrue(result["passed"])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual((result["cited_paragraphs"], result["factual_paragraphs"]), (1, 2))
 
-    def test_malformed_source_citation_is_detected(self):
-        result = validate_citations(
-            "Source: book.pdf\nPage: unknown",
-            make_results(("book.pdf", 63)),
-        )
-        self.assertTrue(result["malformed"])
-        self.assertFalse(result["passed"])
+    def test_answer_without_references_fails_and_is_not_model_cited(self):
+        result = check_citations("FidoNet was invented in 1999.", BOOK_63_69)
 
-    def test_abstention_does_not_require_citation(self):
-        answer = "I do not have enough information in the provided documents to answer this question."
-        result = validate_citations(answer, make_results(("book.pdf", 63)))
-        self.assertFalse(result["missing"])
-        self.assertFalse(result["required"])
+        self.assertEqual(result["status"], "failed")
+        self.assertFalse(result["model_cited"])
+
+    def test_fallback_source_list_never_counts_as_citation(self):
+        rendered = render_evidence_references("FidoNet was invented in 1999.", BOOK_63_69)
+
+        self.assertIn("not cited by the model", rendered)
+        self.assertEqual(check_citations(rendered, BOOK_63_69)["status"], "failed")
+
+    def test_reference_forms_are_recognised(self):
+        for answer in ("Claim [1, 2].", "Claim [1,2].", "Claim [1][2].", "Claim [1] [2]."):
+            with self.subTest(answer=answer):
+                result = check_citations(answer, BOOK_63_69)
+                self.assertEqual(result["status"], "passed")
+                self.assertEqual(len(result["cited_pages"]), 2)
+
+    def test_out_of_range_reference_fails_even_with_valid_ones(self):
+        result = check_citations("Claim [1]. Another claim [9].", BOOK_63_69)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["invalid_references"], [9])
+        self.assertTrue(result["model_cited"])
+
+    def test_full_abstention_needs_no_citation(self):
+        result = check_citations(ABSTENTION, BOOK_63_69)
+
         self.assertEqual(result["status"], "not_required")
-        self.assertIsNone(result["passed"])
-        self.assertEqual(render_evidence_references(answer, make_results(("book.pdf", 63))), answer)
+        self.assertFalse(result["required"])
+        self.assertTrue(result["abstained"])
 
-    def test_valid_chunk_reference_is_rendered_from_retrieved_metadata(self):
-        results = make_results(("book.pdf", 63), ("manual.pdf", 12))
-        answer = render_evidence_references("The zone is broad [1].", results)
-        self.assertEqual(answer, "The zone is broad\nSource: book.pdf\nPage: 63.")
-        self.assertTrue(validate_citations(answer, results)["passed"])
+    def test_partial_answer_with_abstaining_paragraph_is_an_answer(self):
+        result = check_citations(f"HOST is a net host [2].\n\n{ABSTENTION}", BOOK_63_69)
 
-    def test_invalid_chunk_reference_is_preserved_and_fails_validation(self):
-        results = make_results(("book.pdf", 63))
-        answer = render_evidence_references("Unsupported claim [2].", results)
-        self.assertEqual(answer, "Unsupported claim [2].")
-        validation = validate_citations(answer, results)
-        self.assertTrue(validation["missing"])
-        self.assertEqual(validation["invalid_references"], [2])
-        self.assertFalse(validation["passed"])
+        self.assertEqual(result["status"], "passed")
+        self.assertFalse(result["abstained"])
+        self.assertEqual(result["factual_paragraphs"], 1)
 
-    def test_repeated_valid_references_render_to_retrieved_pages(self):
-        results = make_results(("book.pdf", 63), ("book.pdf", 69))
-        answer = render_evidence_references("First claim [1]. Second claim [2].", results)
-        validation = validate_citations(answer, results)
+    def test_empty_answer_is_not_required(self):
+        self.assertEqual(check_citations("", BOOK_63_69)["status"], "not_required")
+
+
+class RenderEvidenceReferencesTests(unittest.TestCase):
+    def test_reference_moves_to_paragraph_end(self):
+        rendered = render_evidence_references("The zone [1] is a broad area.", BOOK_63_69)
+
+        self.assertEqual(rendered, "The zone is a broad area.\n(Sources: book.pdf, p. 63)")
+
+    def test_multiple_references_are_grouped_by_source(self):
+        rendered = render_evidence_references("Claim [1, 2]. Again [1].", BOOK_63_69)
+
+        self.assertEqual(rendered, "Claim. Again.\n(Sources: book.pdf, p. 63, 69)")
+
+    def test_each_paragraph_gets_its_own_sources(self):
+        rendered = render_evidence_references("First [1].\n\nSecond [2].", BOOK_63_69)
+
         self.assertEqual(
-            [(item["source"], item["page"]) for item in validation["citations"]],
-            [("book.pdf", 63), ("book.pdf", 69)],
+            rendered,
+            "First.\n(Sources: book.pdf, p. 63)\n\nSecond.\n(Sources: book.pdf, p. 69)",
         )
-        self.assertTrue(validation["passed"])
 
-    def test_missing_model_references_fall_back_to_retrieved_sources(self):
+    def test_list_items_keep_their_lines(self):
+        rendered = render_evidence_references("- Zone [1]\n- Net [2]", BOOK_63_69)
+
+        self.assertEqual(rendered, "- Zone\n- Net\n(Sources: book.pdf, p. 63, 69)")
+
+    def test_out_of_range_reference_stays_visible(self):
+        rendered = render_evidence_references("Claim [1]. Other [9].", BOOK_63_69)
+
+        self.assertIn("[9]", rendered)
+        self.assertIn("(Sources: book.pdf, p. 63)", rendered)
+
+    def test_abstention_is_returned_unchanged(self):
+        self.assertEqual(render_evidence_references(ABSTENTION, BOOK_63_69), ABSTENTION)
+
+    def test_no_references_lists_unique_retrieved_sources_as_uncited(self):
         results = make_results(("book.pdf", 63), ("book.pdf", 63), ("manual.pdf", 12))
-        answer = render_evidence_references("A factual answer without references.", results)
-        self.assertIn("Retrieved sources:", answer)
-        validation = validate_citations(answer, results)
-        self.assertTrue(validation["passed"])
+        rendered = render_evidence_references("An answer.", results)
+
         self.assertEqual(
-            [(item["source"], item["page"]) for item in validation["citations"]],
-            [("book.pdf", 63), ("manual.pdf", 12)],
+            rendered,
+            "An answer.\n\nRetrieved sources (not cited by the model): "
+            "book.pdf, p. 63; manual.pdf, p. 12",
         )
 
-    def test_out_of_range_reference_fails_even_if_another_citation_is_valid(self):
-        results = make_results(("book.pdf", 63))
-        answer = render_evidence_references("Claim [1]. Another claim [9].", results)
-        validation = validate_citations(answer, results)
-        self.assertTrue(validation["citations"][0]["supported"])
-        self.assertEqual(validation["invalid_references"], [9])
-        self.assertFalse(validation["passed"])
+
+class AbstentionDetectionTests(unittest.TestCase):
+    def test_prompt_abstention_sentence_is_detected(self):
+        self.assertTrue(is_abstention(ABSTENTION))
+
+    def test_ordinary_answer_is_not_abstention(self):
+        self.assertFalse(is_abstention("A zone is a vast geographic area."))
 
 
 if __name__ == "__main__":

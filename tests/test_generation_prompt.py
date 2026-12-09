@@ -7,11 +7,7 @@ wording: wording is tuned against the generation Golden Set, not unit tests.
 
 import unittest
 
-from citation_validation import (
-    is_abstention,
-    render_evidence_references,
-    validate_citations,
-)
+from citation_validation import check_citations, is_abstention, render_evidence_references
 from generation_context import (
     ABSTENTION_MESSAGE,
     NO_CONTEXT_PLACEHOLDER,
@@ -71,16 +67,17 @@ class PromptOutputContractTests(unittest.TestCase):
         self.assertIn(ABSTENTION_MESSAGE, SYSTEM_PROMPT)
         self.assertTrue(is_abstention(ABSTENTION_MESSAGE))
         self.assertEqual(
-            validate_citations(ABSTENTION_MESSAGE, make_results(63))["status"],
+            check_citations(ABSTENTION_MESSAGE, make_results(63))["status"],
             "not_required",
         )
 
-    def test_reference_labels_in_context_are_rendered_as_citations(self):
+    def test_reference_labels_in_context_are_the_ones_citations_resolve(self):
         results = make_results(63, 69)
-        answer = render_evidence_references("A zone is a country [2].", results)
+        raw_answer = "A zone is a country [2]."
 
-        self.assertIn("Source: book.pdf\nPage: 69", answer)
-        self.assertTrue(validate_citations(answer, results)["passed"])
+        self.assertIn("[2] Source: book.pdf\nPage: 69", build_context(results))
+        self.assertEqual(check_citations(raw_answer, results)["cited_pages"], [("book.pdf", 69)])
+        self.assertIn("(Sources: book.pdf, p. 69)", render_evidence_references(raw_answer, results))
 
     def test_prompt_does_not_contain_benchmark_example_addresses(self):
         for example in ("Zone 1, Net 125", "1:125/111", "1:101/318"):

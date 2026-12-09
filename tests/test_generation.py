@@ -76,7 +76,7 @@ class GenerationResultTests(unittest.TestCase):
         )
 
         self.assertEqual(result.raw_answer, "A zone is a vast geographic area [1].")
-        self.assertIn("Source: book.pdf\nPage: 63", result.answer)
+        self.assertIn("(Sources: book.pdf, p. 63)", result.answer)
         self.assertNotIn("[1]", result.answer)
 
     def test_result_reports_usage_and_configuration(self):

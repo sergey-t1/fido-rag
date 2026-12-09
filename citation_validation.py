@@ -1,16 +1,25 @@
-"""Validate and render citations against the context supplied to the generator."""
+"""Chunk-reference citations: checking what the model cited, and rendering it.
+
+The model is asked to cite retrieved chunks by number, e.g. ``[1]`` or ``[1, 2]``.
+Two separate concerns live here:
+
+* ``check_citations`` inspects the *raw* model output. It measures what the model
+  itself cited, so text the application adds afterwards can never make a check pass.
+* ``render_evidence_references`` turns valid references into source/page citations
+  for display. When the model cited nothing, it lists the retrieved sources and
+  labels them as not cited by the model.
+
+Both checks are about traceability, not about whether a cited chunk actually
+supports the claim.
+"""
 
 import re
 
 
-_CITATION_PATTERN = re.compile(
-    r"Source:\s*(?P<source>[^\n,;|]+?\.pdf)\s*"
-    r"(?:[,/|;]\s*|\n\s*)"
-    r"Page:\s*(?P<page>\d+)\b",
-    re.IGNORECASE,
-)
-_SOURCE_LINE_PATTERN = re.compile(r"^\s*Source:\s*.*?\.pdf\s*$", re.IGNORECASE | re.MULTILINE)
-_REFERENCE_PATTERN = re.compile(r"\[(?P<reference>\d+)\]")
+# One or more adjacent reference groups: "[1]", "[1, 2]", "[1][2]", "[1] [2]".
+_REFERENCE_RUN = re.compile(r"[ \t]*(?:\[\s*\d+(?:\s*,\s*\d+)*\s*\][ \t]*)+")
+_NUMBER = re.compile(r"\d+")
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 _ABSTENTION_PATTERN = re.compile(
     r"\b(?:i do not have enough information|"
     r"the provided context does not contain|"
@@ -25,109 +34,128 @@ def is_abstention(answer):
     return bool(_ABSTENTION_PATTERN.search(answer or ""))
 
 
-def _context_source_pages(results):
-    """Return unique source/page pairs in retrieval order."""
-    pairs = []
-    seen = set()
-    for result in results:
-        metadata = result["chunk"]["metadata"]
-        pair = (metadata.get("source"), metadata.get("page"))
-        if pair[0] and pair[1] is not None and pair not in seen:
-            seen.add(pair)
-            pairs.append(pair)
-    return pairs
+def _paragraphs(text):
+    return [part.strip() for part in _PARAGRAPH_BREAK.split(text or "") if part.strip()]
 
 
-def render_evidence_references(answer, results):
-    """Render model-selected chunk references using application-owned metadata.
-
-    If the model omits references entirely, append a clearly labelled list of
-    retrieved sources. This guarantees traceability without pretending that
-    the model selected claim-level citations. Invalid model references remain
-    visible and are rejected by validate_citations.
-    """
-    answer = (answer or "").strip()
-    if not answer or is_abstention(answer):
-        return answer
-
-    references = list(_REFERENCE_PATTERN.finditer(answer))
-    if not references:
-        pairs = _context_source_pages(results)
-        if not pairs:
-            return answer
-        source_lines = "\n".join(
-            f"Source: {source}\nPage: {page}" for source, page in pairs
-        )
-        return f"{answer}\n\nRetrieved sources:\n{source_lines}"
-
-    def replace_reference(match):
-        reference = int(match.group("reference"))
-        if reference < 1 or reference > len(results):
-            return match.group(0)
-
-        metadata = results[reference - 1]["chunk"]["metadata"]
-        source = metadata.get("source")
-        page = metadata.get("page")
-        if not source or page is None:
-            return match.group(0)
-
-        return f"\nSource: {source}\nPage: {page}"
-
-    rendered = _REFERENCE_PATTERN.sub(replace_reference, answer)
-    rendered = rendered.replace(" \nSource:", "\nSource:")
-    return rendered.strip()
-
-
-def validate_citations(answer, results):
-    """Check citation traceability, not whether each claim is factually supported."""
-    answer = answer or ""
-    available = set(_context_source_pages(results))
-    citations = []
-    matched_spans = []
-
-    for match in _CITATION_PATTERN.finditer(answer):
-        source = match.group("source").strip()
-        page = int(match.group("page"))
-        pair = (source, page)
-        citations.append({
-            "source": source,
-            "page": page,
-            "supported": pair in available,
-        })
-        matched_spans.append(match.span())
-
-    remainder = answer
-    for start, end in reversed(matched_spans):
-        remainder = remainder[:start] + (" " * (end - start)) + remainder[end:]
-
-    malformed = bool(_SOURCE_LINE_PATTERN.search(remainder))
-    invalid_references = [
-        int(match.group("reference"))
-        for match in _REFERENCE_PATTERN.finditer(answer)
-        if int(match.group("reference")) < 1
-        or int(match.group("reference")) > len(results)
+def _references(text):
+    """All reference numbers in order of appearance."""
+    return [
+        int(number)
+        for run in _REFERENCE_RUN.finditer(text)
+        for number in _NUMBER.findall(run.group(0))
     ]
-    abstained = is_abstention(answer)
-    has_document_claim = bool(answer.strip()) and not abstained
-    missing = has_document_claim and not citations
-    required = has_document_claim
-    passed = (
-        bool(citations)
-        and not missing
-        and not malformed
-        and not invalid_references
-        and all(citation["supported"] for citation in citations)
-    ) if required else None
+
+
+def _is_valid(reference, results):
+    if not 1 <= reference <= len(results):
+        return False
+    metadata = results[reference - 1]["chunk"]["metadata"]
+    return bool(metadata.get("source")) and metadata.get("page") is not None
+
+
+def _source_page(reference, results):
+    metadata = results[reference - 1]["chunk"]["metadata"]
+    return metadata["source"], metadata["page"]
+
+
+def _unique(items):
+    return list(dict.fromkeys(items))
+
+
+def check_citations(raw_answer, results):
+    """Check the chunk references the model wrote in its raw answer.
+
+    A paragraph counts as cited when it contains at least one valid reference.
+    Paragraphs that only decline to answer need no reference. The check passes
+    when every other paragraph is cited and no reference is out of range.
+    """
+    paragraphs = _paragraphs(raw_answer)
+    all_references = _references(raw_answer or "")
+    valid = [ref for ref in all_references if _is_valid(ref, results)]
+    invalid = _unique(ref for ref in all_references if not _is_valid(ref, results))
+
+    factual = [
+        paragraph for paragraph in paragraphs
+        if not (is_abstention(paragraph) and not _references(paragraph))
+    ]
+    cited = [
+        paragraph for paragraph in factual
+        if any(_is_valid(ref, results) for ref in _references(paragraph))
+    ]
+
+    abstained = bool(paragraphs) and not factual
+    required = bool(factual)
+    if not required:
+        status = "not_required"
+    elif len(cited) == len(factual) and not invalid:
+        status = "passed"
+    else:
+        status = "failed"
 
     return {
-        "citations": citations,
+        "status": status,
         "required": required,
-        "status": ("passed" if passed else "failed") if required else "not_required",
-        "missing": missing,
-        "malformed": malformed,
-        "unsupported": [
-            citation for citation in citations if not citation["supported"]
-        ],
-        "invalid_references": invalid_references,
-        "passed": passed,
+        "abstained": abstained,
+        "model_cited": bool(valid),
+        "factual_paragraphs": len(factual),
+        "cited_paragraphs": len(cited),
+        "cited_pages": _unique(_source_page(ref, results) for ref in valid),
+        "invalid_references": invalid,
     }
+
+
+def _format_pages(pairs):
+    by_source = {}
+    for source, page in pairs:
+        by_source.setdefault(source, []).append(str(page))
+    return "; ".join(f"{source}, p. {', '.join(pages)}" for source, pages in by_source.items())
+
+
+def _retrieved_pages(results):
+    return _unique(
+        _source_page(reference, results)
+        for reference in range(1, len(results) + 1)
+        if _is_valid(reference, results)
+    )
+
+
+def render_evidence_references(raw_answer, results):
+    """Move valid references to the end of their paragraph as source/page citations.
+
+    Out-of-range references stay visible in the text so they are not hidden.
+    """
+    answer = (raw_answer or "").strip()
+    if not answer:
+        return answer
+
+    if not any(_is_valid(ref, results) for ref in _references(answer)):
+        pairs = _retrieved_pages(results)
+        if is_abstention(answer) or not pairs:
+            return answer
+        return f"{answer}\n\nRetrieved sources (not cited by the model): {_format_pages(pairs)}"
+
+    rendered = []
+    for paragraph in _paragraphs(answer):
+        valid_pairs = []
+
+        def strip_valid(match):
+            numbers = [int(number) for number in _NUMBER.findall(match.group(0))]
+            invalid = [number for number in numbers if not _is_valid(number, results)]
+            valid_pairs.extend(
+                _source_page(number, results)
+                for number in numbers if _is_valid(number, results)
+            )
+            if invalid:
+                return " [" + ", ".join(map(str, invalid)) + "] "
+            return " "
+
+        text = _REFERENCE_RUN.sub(strip_valid, paragraph)
+        text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
+        text = re.sub(r"[ \t]{2,}", " ", text)
+        text = "\n".join(line.strip() for line in text.splitlines()).strip()
+        if valid_pairs:
+            text += f"\n(Sources: {_format_pages(_unique(valid_pairs))})"
+        rendered.append(text)
+
+    return "\n\n".join(rendered)
