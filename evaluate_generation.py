@@ -90,7 +90,7 @@ def print_report(evaluations, top_k):
         print("Generated answer:")
         print(evaluation["answer"])
         print("Citation validation:")
-        if not citation_result.get("required", True):
+        if not citation_result["required"]:
             print("- Status: Not required (model abstained)")
         else:
             print(f"- Status: {'Passed' if citation_result['passed'] else 'Failed'}")
@@ -102,8 +102,8 @@ def print_report(evaluations, top_k):
                 print(f"- {citation['source']} / page {citation['page']}: {status}")
         else:
             print("- No source/page citations parsed.")
-        if citation_result.get("invalid_references"):
-            print(f"- Invalid chunk references: {citation_result.get('invalid_references', [])}")
+        if citation_result["invalid_references"]:
+            print(f"- Invalid chunk references: {citation_result['invalid_references']}")
         if citation_result["unsupported"]:
             print("- Unsupported citations are listed above.")
 

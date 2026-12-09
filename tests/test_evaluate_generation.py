@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import evaluate_generation
+from citation_validation import validate_citations
 
 
 def make_case(answerable=True):
@@ -78,19 +79,14 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertFalse(evaluation["abstention_match"])
 
     def test_report_includes_retrieved_context_and_manual_review_boundary(self):
+        answer = "A broad geographic area.\nSource: book.pdf\nPage: 63"
         evaluation = {
             "test_case": make_case(),
             "retrieved": [make_result()],
-            "answer": "A broad geographic area.\nSource: book.pdf\nPage: 63",
+            "answer": answer,
             "abstained": False,
             "abstention_match": True,
-            "citation_validation": {
-                "citations": [{"source": "book.pdf", "page": 63, "supported": True}],
-                "missing": False,
-                "malformed": False,
-                "unsupported": [],
-                "passed": True,
-            },
+            "citation_validation": validate_citations(answer, [make_result()]),
         }
         output = io.StringIO()
         with redirect_stdout(output):
@@ -104,6 +100,22 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertIn("The zone represents a vast geographic area.", report)
         self.assertIn("Status: Passed", report)
         self.assertIn("Expected abstention behavior matched: Yes", report)
+
+    def test_report_marks_citations_not_required_for_abstention(self):
+        answer = "I do not have enough information in the provided documents to answer this question."
+        evaluation = {
+            "test_case": make_case(answerable=False),
+            "retrieved": [make_result()],
+            "answer": answer,
+            "abstained": True,
+            "abstention_match": True,
+            "citation_validation": validate_citations(answer, [make_result()]),
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            evaluate_generation.print_report([evaluation], top_k=3)
+
+        self.assertIn("Status: Not required (model abstained)", output.getvalue())
 
     def test_golden_set_loader_validates_and_loads_cases(self):
         payload = {"test_cases": [make_case(), make_case(answerable=False)]}
