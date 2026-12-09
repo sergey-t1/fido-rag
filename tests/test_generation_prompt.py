@@ -16,6 +16,8 @@ class GenerationPromptTests(unittest.TestCase):
             "exact address formats",
             "Preserve relationships between entities exactly as described",
             "preserve that exact mapping",
+            "HOST defines a NET host and ZONE defines a ZONE host",
+            "never substitute one for the other",
             "verify that the retrieved context directly",
             "conflicting information",
             "After every factual",
