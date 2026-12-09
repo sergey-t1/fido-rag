@@ -1,12 +1,27 @@
-"""Run generation Golden Set cases and report answers for manual quality review."""
+"""Run the generation golden set and report retrieval, citation and judge results.
 
+Usage:
+    python evaluate_generation.py
+    python evaluate_generation.py --model qwen3.5:9b --judge-model qwen3.5:27b
+    python evaluate_generation.py --cases q03,q06 --no-judge
+
+Each run prints a report and writes a JSON record (without chunk text) to
+eval_results/ so runs can be compared later.
+"""
+
+import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
+import sys
 
 from citation_validation import check_citations
 
 
-GOLDEN_SET_PATH = Path(__file__).resolve().parent / "generation_golden_set.json"
+ROOT = Path(__file__).resolve().parent
+GOLDEN_SET_PATH = ROOT / "generation_golden_set.json"
+RESULTS_DIR = ROOT / "eval_results"
 
 
 def load_generation_golden_set(path=GOLDEN_SET_PATH):
@@ -28,33 +43,79 @@ def load_generation_golden_set(path=GOLDEN_SET_PATH):
             raise ValueError(f"Generation case {case.get('id')} expected_facts must be a list.")
         if not isinstance(case["expected_pages"], list):
             raise ValueError(f"Generation case {case.get('id')} expected_pages must be a list.")
+        if not isinstance(case.get("must_not_claim", []), list):
+            raise ValueError(f"Generation case {case.get('id')} must_not_claim must be a list.")
         if not isinstance(case["answerable"], bool):
             raise ValueError(f"Generation case {case.get('id')} answerable must be boolean.")
     return cases
 
 
-def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k):
+def _retrieved_pages(results):
+    return [result["chunk"]["metadata"].get("page") for result in results]
+
+
+def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k, judge_fn=None, progress=None):
+    """Run retrieval, generation, citation checks and (optionally) the judge per case."""
     evaluations = []
-    for case in test_cases:
+    for position, case in enumerate(test_cases, start=1):
+        if progress:
+            progress(position, len(test_cases), case)
         results = search_fn(case["question"], index, chunks, top_k=top_k)
         generation = generate_fn(case["question"], results)
-        answer = generation.answer
         citations = check_citations(generation.raw_answer, results)
         abstained = citations["abstained"]
-        evaluations.append({
+        expected_pages = set(case["expected_pages"])
+        evaluation = {
             "test_case": case,
             "retrieved": results,
-            "answer": answer,
+            "answer": generation.answer,
             "generation": generation,
             "abstained": abstained,
             "abstention_match": abstained == (not case["answerable"]),
+            "expected_page_retrieved": (
+                bool(expected_pages & set(_retrieved_pages(results))) if expected_pages else None
+            ),
             "citation_validation": citations,
-        })
+            "judge": None,
+        }
+        if judge_fn:
+            evaluation["judge"] = judge_fn(case, generation.raw_answer, results, abstained)
+        evaluations.append(evaluation)
     return evaluations
+
+
+def _mean(values):
+    values = [value for value in values if value is not None]
+    return sum(values) / len(values) if values else None
+
+
+def summarize(evaluations):
+    """Run-level numbers for comparing configurations."""
+    answered = [e for e in evaluations if e["citation_validation"]["required"]]
+    page_checks = [e["expected_page_retrieved"] for e in evaluations if e["expected_page_retrieved"] is not None]
+    judged = [e["judge"] for e in evaluations if e["judge"]]
+    return {
+        "cases": len(evaluations),
+        "abstention_matched": sum(e["abstention_match"] for e in evaluations),
+        "expected_page_retrieved": sum(page_checks),
+        "cases_with_expected_pages": len(page_checks),
+        "answered": len(answered),
+        "citations_passed": sum(e["citation_validation"]["status"] == "passed" for e in answered),
+        "model_cited": sum(e["citation_validation"]["model_cited"] for e in answered),
+        "judged": len(judged),
+        "fact_score": _mean([j["fact_score"] for j in judged]),
+        "forbidden_violations": sum(j["forbidden_violations"] for j in judged),
+        "faithfulness": _mean([j["faithfulness"] for j in judged]),
+        "judge_errors": sum(len(j["errors"]) for j in judged),
+    }
 
 
 def _format_options(options):
     return ", ".join(f"{key}={value}" for key, value in sorted(options.items()))
+
+
+def _percent(value):
+    return "n/a" if value is None else f"{value:.0%}"
 
 
 def _print_generation_details(generation):
@@ -72,34 +133,73 @@ def _print_generation_details(generation):
         print("WARNING: prompt filled the context window; context may have been truncated.")
 
 
+def _print_citations(citation_result, expected_pages):
+    print("Citations (checked on the raw model output):")
+    if not citation_result["required"]:
+        print("- Status: Not required (model abstained)")
+    else:
+        print(f"- Status: {citation_result['status'].capitalize()}")
+    print(f"- Model cited chunks: {'Yes' if citation_result['model_cited'] else 'No'}")
+    print(
+        f"- Cited paragraphs: {citation_result['cited_paragraphs']}"
+        f"/{citation_result['factual_paragraphs']}"
+    )
+    if citation_result["cited_pages"]:
+        pages = ", ".join(f"{source} p. {page}" for source, page in citation_result["cited_pages"])
+        print(f"- Cited pages: {pages}")
+    if citation_result["invalid_references"]:
+        print(f"- Invalid chunk references: {citation_result['invalid_references']}")
+    if expected_pages and citation_result["required"]:
+        cited_pages = {page for _, page in citation_result["cited_pages"]}
+        print(f"- Expected page cited: {'Yes' if cited_pages & set(expected_pages) else 'No'}")
+
+
+def _print_judge(verdict):
+    print(f"Judge ({verdict['model']}):")
+    if verdict["facts"]:
+        print(f"- Fact score: {_percent(verdict['fact_score'])}")
+        for item in verdict["facts"]:
+            print(f"  [{item['verdict']}] {item['fact']}")
+            if item["verdict"] != "present" and item["reason"]:
+                print(f"      reason: {item['reason']}")
+    for item in verdict["forbidden"]:
+        if item["asserted"]:
+            print(f"- FORBIDDEN CLAIM ASSERTED: {item['claim']}")
+    if verdict["faithfulness"] is not None:
+        print(f"- Faithfulness to retrieved text: {_percent(verdict['faithfulness'])}")
+        for item in verdict["claims"]:
+            if item["supported"] != "yes":
+                print(f"  [{item['supported']}] {item['claim']}")
+    for error in verdict["errors"]:
+        print(f"- JUDGE ERROR: {error}")
+
+
 def print_report(evaluations, top_k):
     print(f"Generation Evaluation (retrieval K={top_k})")
     if evaluations:
         generation = evaluations[0]["generation"]
         print(f"Model: {generation.model} ({_format_options(generation.options)})")
-    print("Factual correctness and completeness require manual review.")
-    print("Citation validation checks traceability only; it does not prove correctness.")
-    print("Sources the model did not cite are listed separately and never count as citations.")
-    print("Abstention matching is a phrase-based signal, not a semantic correctness score.")
+    print("Citation checks show traceability, not correctness.")
+    print("Judge verdicts come from a model: evidence for comparing runs, not ground truth.")
+    print("Abstention detection is phrase-based.")
 
     for evaluation in evaluations:
         case = evaluation["test_case"]
-        citation_result = evaluation["citation_validation"]
+        expected_pages = case.get("expected_pages", [])
         print("\n" + "=" * 72)
-        print(f"Question ID: {case['id']}")
+        print(f"Question ID: {case['id']} ({case.get('category', 'uncategorised')})")
         print(f"Answerable: {'Yes' if case['answerable'] else 'No'}")
         print(f"Abstention detected: {'Yes' if evaluation['abstained'] else 'No'}")
         print(f"Expected abstention behavior matched: {'Yes' if evaluation['abstention_match'] else 'No'}")
         print(f"Question: {case['question']}")
-        print("Expected facts for manual review:")
+        print("Expected facts:")
         for fact in case["expected_facts"]:
             print(f"- {fact}")
-        expected_source = case.get("expected_source")
-        expected_pages = case.get("expected_pages", [])
-        if expected_source:
-            print(f"Expected source: {expected_source}")
+        if case.get("expected_source"):
+            print(f"Expected source: {case['expected_source']}")
         if expected_pages:
             print(f"Expected pages: {', '.join(map(str, expected_pages))}")
+            print(f"Expected page retrieved: {'Yes' if evaluation['expected_page_retrieved'] else 'No'}")
 
         print(f"Retrieved chunks: {len(evaluation['retrieved'])}")
         for rank, result in enumerate(evaluation["retrieved"], start=1):
@@ -114,39 +214,11 @@ def print_report(evaluations, top_k):
         print("Generated answer:")
         print(evaluation["answer"])
         _print_generation_details(evaluation["generation"])
-        print("Citations (checked on the raw model output):")
-        if not citation_result["required"]:
-            print("- Status: Not required (model abstained)")
-        else:
-            print(f"- Status: {citation_result['status'].capitalize()}")
-        print(f"- Model cited chunks: {'Yes' if citation_result['model_cited'] else 'No'}")
-        print(
-            f"- Cited paragraphs: {citation_result['cited_paragraphs']}"
-            f"/{citation_result['factual_paragraphs']}"
-        )
-        if citation_result["cited_pages"]:
-            pages = ", ".join(f"{source} p. {page}" for source, page in citation_result["cited_pages"])
-            print(f"- Cited pages: {pages}")
-        if citation_result["invalid_references"]:
-            print(f"- Invalid chunk references: {citation_result['invalid_references']}")
-        if expected_pages and citation_result["required"]:
-            cited_pages = {page for _, page in citation_result["cited_pages"]}
-            hit = bool(cited_pages & set(expected_pages))
-            print(f"- Expected page cited: {'Yes' if hit else 'No'}")
+        _print_citations(evaluation["citation_validation"], expected_pages)
+        if evaluation["judge"]:
+            _print_judge(evaluation["judge"])
 
     print_summary(evaluations)
-
-
-def summarize(evaluations):
-    """Counts for comparing runs; correctness still requires manual review."""
-    answered = [e for e in evaluations if e["citation_validation"]["required"]]
-    return {
-        "cases": len(evaluations),
-        "abstention_matched": sum(e["abstention_match"] for e in evaluations),
-        "answered": len(answered),
-        "citations_passed": sum(e["citation_validation"]["status"] == "passed" for e in answered),
-        "model_cited": sum(e["citation_validation"]["model_cited"] for e in answered),
-    }
 
 
 def print_summary(evaluations):
@@ -154,27 +226,144 @@ def print_summary(evaluations):
     print("\n" + "=" * 72)
     print("Summary")
     print(f"- Abstention behaviour matched: {summary['abstention_matched']}/{summary['cases']}")
+    print(
+        f"- Expected page retrieved: {summary['expected_page_retrieved']}"
+        f"/{summary['cases_with_expected_pages']}"
+    )
     print(f"- Answers with any model citation: {summary['model_cited']}/{summary['answered']}")
     print(f"- Answers with every paragraph cited: {summary['citations_passed']}/{summary['answered']}")
+    if summary["judged"]:
+        print(f"- Fact score (judge): {_percent(summary['fact_score'])}")
+        print(f"- Faithfulness to retrieved text (judge): {_percent(summary['faithfulness'])}")
+        print(f"- Forbidden claims asserted: {summary['forbidden_violations']}")
+        print(f"- Judge errors: {summary['judge_errors']}")
 
 
-def main():
-    # Import runtime dependencies lazily so unit tests do not require FAISS or Ollama.
-    from generation import generate_answer
+def build_record(evaluations, config):
+    """A JSON-serialisable run record. Chunk text is left out on purpose."""
+    cases = []
+    for evaluation in evaluations:
+        case = evaluation["test_case"]
+        generation = evaluation["generation"]
+        citations = dict(evaluation["citation_validation"])
+        citations["cited_pages"] = [list(pair) for pair in citations["cited_pages"]]
+        cases.append({
+            "id": case["id"],
+            "category": case.get("category"),
+            "answerable": case["answerable"],
+            "retrieved": [
+                {
+                    "chunk_id": result["chunk"].get("id"),
+                    "page": result["chunk"]["metadata"].get("page"),
+                    "score": result.get("score"),
+                }
+                for result in evaluation["retrieved"]
+            ],
+            "expected_page_retrieved": evaluation["expected_page_retrieved"],
+            "raw_answer": generation.raw_answer,
+            "answer": generation.answer,
+            "usage": {
+                "prompt_tokens": generation.prompt_tokens,
+                "completion_tokens": generation.completion_tokens,
+                "duration_ms": generation.duration_ms,
+                "done_reason": generation.done_reason,
+            },
+            "abstained": evaluation["abstained"],
+            "abstention_match": evaluation["abstention_match"],
+            "citations": citations,
+            "judge": evaluation["judge"],
+        })
+    return {"config": config, "summary": summarize(evaluations), "cases": cases}
+
+
+def default_output_path(model, now=None):
+    now = now or datetime.now(timezone.utc)
+    safe_model = re.sub(r"[^A-Za-z0-9._-]+", "-", model)
+    return RESULTS_DIR / f"{now:%Y%m%dT%H%M%SZ}_{safe_model}.json"
+
+
+def parse_args(argv=None):
+    from generation import GENERATION_MODEL
+    from judge import JUDGE_MODEL
+
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--model", default=GENERATION_MODEL, help="Ollama model that generates answers")
+    parser.add_argument("--judge-model", default=JUDGE_MODEL, help="Ollama model that judges answers")
+    parser.add_argument("--no-judge", action="store_true", help="skip the LLM judge")
+    parser.add_argument("--cases", help="comma-separated case ids to run, e.g. q01,q03")
+    parser.add_argument("--output", type=Path, help="where to write the JSON record")
+    return parser.parse_args(argv)
+
+
+def select_cases(cases, ids):
+    if not ids:
+        return cases
+    wanted = [item.strip() for item in ids.split(",") if item.strip()]
+    unknown = sorted(set(wanted) - {case["id"] for case in cases})
+    if unknown:
+        raise ValueError(f"Unknown case ids: {', '.join(unknown)}")
+    return [case for case in cases if case["id"] in wanted]
+
+
+def ensure_models_available(models, get=None):
+    """Fail fast with a clear message if Ollama does not have a required model."""
+    if get is None:
+        import requests
+
+        get = requests.get
+    response = get("http://localhost:11434/api/tags", timeout=10)
+    response.raise_for_status()
+    available = {model["name"] for model in response.json().get("models", [])}
+    available |= {name.removesuffix(":latest") for name in available}
+    missing = [model for model in models if model not in available]
+    if missing:
+        commands = "\n".join(f"  ollama pull {model}" for model in missing)
+        raise SystemExit(f"Missing Ollama models:\n{commands}")
+
+
+def main(argv=None):
+    args = parse_args(argv)
+
+    # Runtime dependencies are imported here so unit tests do not need FAISS or Ollama.
+    from generation import GENERATION_OPTIONS, generate_answer
+    from judge import JUDGE_OPTIONS, judge_case
     from rag import TOP_K
-    from retrieval import load_index, search
+    from retrieval import EMBEDDING_MODEL, load_index, search
 
+    ensure_models_available(
+        [EMBEDDING_MODEL, args.model] + ([] if args.no_judge else [args.judge_model])
+    )
+    cases = select_cases(load_generation_golden_set(), args.cases)
     index, chunks = load_index()
-    cases = load_generation_golden_set()
+
+    def generate(question, results):
+        return generate_answer(question, results, model=args.model)
+
+    def judge_fn(case, answer, results, abstained):
+        return judge_case(case, answer, results, abstained, model=args.judge_model)
+
+    def progress(position, total, case):
+        print(f"[{position}/{total}] {case['id']}", file=sys.stderr, flush=True)
+
     evaluations = evaluate_cases(
-        cases,
-        index=index,
-        chunks=chunks,
-        search_fn=search,
-        generate_fn=generate_answer,
-        top_k=TOP_K,
+        cases, index=index, chunks=chunks, search_fn=search, generate_fn=generate,
+        top_k=TOP_K, judge_fn=None if args.no_judge else judge_fn, progress=progress,
     )
     print_report(evaluations, top_k=TOP_K)
+
+    config = {
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "model": args.model,
+        "generation_options": GENERATION_OPTIONS,
+        "judge_model": None if args.no_judge else args.judge_model,
+        "judge_options": None if args.no_judge else JUDGE_OPTIONS,
+        "top_k": TOP_K,
+        "cases": [case["id"] for case in cases],
+    }
+    output = args.output or default_output_path(args.model)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(build_record(evaluations, config), indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nRun record written to {output}", file=sys.stderr)
 
 
 if __name__ == "__main__":

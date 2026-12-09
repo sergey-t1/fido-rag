@@ -17,11 +17,11 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
-| Tests | 61 unit tests, green in GitHub Actions |
+| Tests | 82 unit tests, green in GitHub Actions |
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | Expand the golden set with automatic fact checks, then compare generation models |
+| Next step | First judged run of the baseline model; spot-check the judge; then compare generation models |
 
 ---
 
@@ -130,6 +130,18 @@ Related documents:
   - 1 overview question replacing the old modem-presupposing case.
 - **Result:** The benchmark now covers the failure modes seen so far. Reading the full corpus also showed that the host's role in inter-net delivery *is* documented (pages 62, 66, 86); in the baseline those pages were simply not retrieved, so test_003 was partly a retrieval miss.
 
+### 14. Automatic fact checking with a local judge (2026-12-09)
+- **Problem:** With 33 cases, reading every answer by hand for every change is not practical, and phrase-based checks cannot tell whether an answer is right.
+- **Decision:**
+  - A second local model acts as a judge and makes two independent checks: which expected facts the answer states and whether it asserts any `must_not_claim` statement (correctness), and whether each claim in the answer is supported by the retrieved excerpts (faithfulness). Faithfulness catches content that is true somewhere in the book but was not in the retrieved text.
+  - The judge runs with temperature 0, a fixed seed and a JSON schema as output format, so its output is always valid JSON of the expected shape. A failed judge call is recorded for that case and the run continues.
+  - The runner now also reports whether an expected page was retrieved, which separates retrieval misses from generation errors.
+  - The runner takes `--model`, `--judge-model`, `--cases` and `--no-judge`, checks that the Ollama models are pulled before starting, and writes a JSON record of each run (answers, pages, scores; no book text) to `eval_results/`.
+  - Default judge: `qwen3.5:27b`, larger than the generation models it will grade.
+- **Not done, on purpose:** repeating each case several times. With temperature 0 and a fixed seed, repeats return identical answers (decision 9), so they add time but no information; more questions give a better estimate than repeats.
+- **Caveat:** A judge is a model and can be wrong, and it may favour answers from its own model family. Its verdicts on the first run will be spot-checked by hand before the scores are trusted.
+- **Result:** *Pending* the first local run.
+
 ---
 
 ## Known issues (from the audit, not yet fixed)
@@ -138,14 +150,14 @@ Related documents:
 - The model emits no chunk references (0/3 in the baseline).
 - The model adds facts from the question, completes cut-off chunk text, and states questions in the source as facts.
 - Phrases like "the documents do not specify…" are not recognised as declining.
-- Factual correctness is not measured automatically yet; the retrieval golden set is still 2 annotated cases.
+- The judge has not been validated against manual review yet; the retrieval golden set is still 2 annotated cases.
 - Overlapping chunks from the same page can take two of the three context slots.
 - Embeddings are built without the `search_document:` / `search_query:` prefixes that `nomic-embed-text` expects.
 - Pages are chunked independently, so text crossing a page boundary is cut.
 
 ## Next steps
 
-1. Evaluation: about 30 golden questions, automatic fact checks by a local judge model, several runs per case.
+1. Run the judged evaluation on the baseline model and spot-check the judge's verdicts by hand.
 2. Model comparison: configurable model; compare `qwen2.5:3b` with current local models that fit in 32 GB.
 3. Retrieval: embedding prefixes, de-duplication, hybrid keyword + vector search, reranking.
 4. Prompt and structured output for the chosen model.

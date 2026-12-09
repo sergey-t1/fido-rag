@@ -49,7 +49,7 @@ class Generation:
         return bool(limit and self.prompt_tokens and self.prompt_tokens >= limit)
 
 
-def generate_answer(question, results, post=None):
+def generate_answer(question, results, post=None, model=GENERATION_MODEL):
     """Generate an answer grounded in `results` and render its citations.
 
     `post` defaults to requests.post and can be replaced in tests.
@@ -62,7 +62,7 @@ def generate_answer(question, results, post=None):
     response = post(
         OLLAMA_CHAT_URL,
         json={
-            "model": GENERATION_MODEL,
+            "model": model,
             "messages": build_messages(question, results),
             "stream": False,
             "options": GENERATION_OPTIONS,
@@ -77,7 +77,7 @@ def generate_answer(question, results, post=None):
     return Generation(
         answer=render_evidence_references(raw_answer, results),
         raw_answer=raw_answer,
-        model=payload.get("model", GENERATION_MODEL),
+        model=payload.get("model", model),
         options=dict(GENERATION_OPTIONS),
         prompt_tokens=payload.get("prompt_eval_count"),
         completion_tokens=payload.get("eval_count"),
