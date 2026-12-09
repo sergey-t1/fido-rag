@@ -18,6 +18,8 @@ class GenerationPromptTests(unittest.TestCase):
             "preserve that exact mapping",
             "HOST defines a NET host and ZONE defines a ZONE host",
             "never substitute one for the other",
+            "Do not treat assumptions or technical terms in the user's question as evidence",
+            "does not explicitly establish",
             "verify that the retrieved context directly",
             "conflicting information",
             "After every factual",
