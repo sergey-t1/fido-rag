@@ -43,7 +43,7 @@ def render_evidence_references(answer, results):
         return f"\nSource: {source}\nPage: {page}"
 
     rendered = _REFERENCE_PATTERN.sub(replace_reference, answer)
-    rendered = rendered.replace(" \\nSource:", "\\nSource:").replace("\\t\\nSource:", "\\nSource:")
+    rendered = rendered.replace(" \nSource:", "\nSource:").replace("\t\nSource:", "\nSource:")
     return rendered.strip()
 
 
