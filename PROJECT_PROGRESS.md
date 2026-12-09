@@ -21,7 +21,7 @@ Related documents:
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | Confirm deterministic runs locally; then remove benchmark-specific prompt content and measure the effect |
+| Next step | Make citations measurable (model-cited vs fallback), then simplify the prompt and compare against the baseline |
 
 ---
 
@@ -81,14 +81,28 @@ Related documents:
 - **Decision:**
   - Send `temperature=0`, a fixed `seed` and an explicit `num_ctx=8192` on every request.
   - Record model, options, token counts, raw output and latency in the evaluation report.
-- **Result:** *Pending.* Two consecutive local evaluation runs should produce identical reports apart from latency.
+- **Result:** Confirmed. Two consecutive local runs of the 4-case evaluation produced identical reports apart from latency. The earlier swings were sampling noise, and this run is now the baseline for every later change.
+
+### 10. Deterministic baseline reviewed (2026-12-09)
+- **Problem:** Before changing the prompt, we need to know exactly how the current system fails.
+- **Decision:** Review the baseline run case by case against the retrieved text.
+- **Result:**
+  - **The model never cites chunk references.** None of the 3 answers contains `[n]`, so every citation shown is the fallback list and the "Passed" citation status means nothing.
+  - **It accepts facts from the question.** test_001 says BBSs communicate via modems; the retrieved text does not mention modems.
+  - **It completes cut-off text.** A chunk ends with "This process continues until", and the answer adds "all FidoMail is delivered".
+  - **It turns a question in the source into a fact.** Page 61 asks "Should there be a host … to handle mail interactions with other networks?"; test_003 states this as the host's responsibility.
+  - **The HOST/ZONE confusion did not occur** with deterministic sampling.
+  - **Retrieval wastes context:** for test_002 two of the three slots are overlapping chunks of the same page.
+  - The unanswerable question was declined correctly.
+- **Consequence:** Prompt changes cannot be judged while the report hides whether the model cited anything. Citations are therefore fixed and made measurable before the prompt is changed.
 
 ---
 
 ## Known issues (from the audit, not yet fixed)
 
 - The system prompt contains the expected answer of benchmark case `test_003`.
-- Citation validation passes any answer once the fallback source list is appended.
+- The model emits no chunk references, and citation validation passes any answer once the fallback source list is appended.
+- The model adds facts from the question, completes cut-off chunk text, and states questions in the source as facts.
 - Citation rendering does not handle `[1, 2]` and splits sentences when a reference is mid-sentence.
 - Phrases like "the documents do not specify…" are not recognised as declining.
 - Factual correctness is not measured; the golden sets are very small (4 generation cases, 2 annotated retrieval cases).
@@ -96,8 +110,7 @@ Related documents:
 
 ## Next steps
 
-1. Confirm determinism locally (decision 9) and keep that run as the baseline.
+1. Citations: report model-cited and fallback citations separately, support `[1, 2]`, render references at paragraph end.
 2. Prompt: remove benchmark-specific content and reduce the rules; compare against the baseline.
-3. Citations: render references at paragraph end, support `[1, 2]`, and report model-cited and fallback citations separately.
-4. Evaluation: more cases, fact-level checks, several runs per case with pass rates.
-5. Separate PR: README, architecture and setup documentation.
+3. Evaluation: more cases, fact-level checks, several runs per case with pass rates.
+4. Separate PR: README, architecture and setup documentation.
