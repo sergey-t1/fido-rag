@@ -102,7 +102,7 @@ class GenerationEvaluationTests(unittest.TestCase):
         self.assertIn("Expected facts for manual review:", report)
         self.assertIn("book.pdf / page 63", report)
         self.assertIn("The zone represents a vast geographic area.", report)
-        self.assertIn("Passed: Yes", report)
+        self.assertIn("Status: Passed", report)
         self.assertIn("Expected abstention behavior matched: Yes", report)
 
     def test_golden_set_loader_validates_and_loads_cases(self):
