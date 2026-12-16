@@ -15,7 +15,8 @@ from generation_context import build_messages
 from ollama_api import OLLAMA_CHAT_URL, REQUEST_TIMEOUT_SECONDS, strip_thinking
 
 
-GENERATION_MODEL = "qwen2.5:3b"
+# Chosen by the judged comparison in PROJECT_PROGRESS.md (decision 19); qwen2.5:3b is the baseline.
+GENERATION_MODEL = "qwen3.5:4b"
 GENERATION_OPTIONS = {
     "temperature": 0,
     "seed": 42,

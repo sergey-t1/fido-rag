@@ -16,12 +16,12 @@ Related documents:
 | | |
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
-| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
+| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
 | Tests | 104 unit tests, green in GitHub Actions |
-| Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
-| Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
+| Works | `qwen3.5:4b`: 69% fact score, 97% faithfulness, citations in every answer; unanswerable questions declined (3/3) |
+| Main problem | Retrieval misses the answer page in 3 of 30 cases and rarely brings all pages of a multi-page answer |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | Judged runs of `qwen2.5:3b` and `qwen3.5:4b` with `gemma4:12b` as judge; spot-check the judge |
+| Next step | Retrieval: embedding prefixes, de-duplication, hybrid search and reranking, measured with the judged evaluation |
 
 ---
 
@@ -166,23 +166,29 @@ Related documents:
 - **Decision:** A line that holds only references now cites the paragraphs written since the previous citation. Judge reasons are asked to be one short sentence, and the judge's reply limit is 2048 tokens.
 - **Result:** Re-scoring both runs: answers with every paragraph cited went from 6 to 8 of 28 for `qwen2.5:3b` and from 16 to 18 of 28 for `qwen3.5:4b`.
 
+### 19. Generation model chosen by measurement (2026-12-16)
+- **Problem:** Choose the generation model on evidence, with the same retrieval, golden set, judge and settings for every candidate.
+- **Decision:** Run the full judged evaluation for `qwen2.5:3b` and `qwen3.5:4b`, spot-check about 25 judge verdicts by hand, and pick the model. Full results: [docs/results/model-comparison.md](docs/results/model-comparison.md).
+- **Result:** `qwen3.5:4b` is the new default.
+  - It cites a chunk in 28 of 28 answers (3B: 14), cites every paragraph in 18 (3B: 8), and reaches 97% faithfulness to the retrieved text (3B: 91%). It never ran to the output limit (3B: 3 times) and asserted no forbidden claim (3B: 1).
+  - Its fact score is only slightly higher (69% vs 64%), too small a gap to read much into on 30 answerable questions.
+  - The judge was right on almost all checked verdicts; two were questionable (a statement about what the documents contain counted as unsupported, and one wrong label that did not change the score).
+- **What both models miss, and what comes next:** Three answers fail because retrieval did not find the page (q10, q19, q24), and answers spread over several pages score 56%, so retrieval is now the main limit. Neither model reports conflicting sources or rejects a false premise; that is prompt work after retrieval.
+
 ---
 
-## Known issues (from the audit, not yet fixed)
+## Known issues
 
 - The system prompt contains the expected answer of benchmark case `test_003`.
-- The model emits no chunk references (0/3 in the baseline).
-- The model adds facts from the question, completes cut-off chunk text, and states questions in the source as facts.
+- Neither model reports conflicting sources or rejects a false premise.
 - Phrases like "the documents do not specify…" are not recognised as declining.
-- The judge has not been validated against manual review yet; the retrieval golden set is still 2 annotated cases.
+- The retrieval golden set is still 2 annotated cases; the generation set's expected pages (30 cases) are the better retrieval benchmark.
 - Overlapping chunks from the same page can take two of the three context slots.
 - Embeddings are built without the `search_document:` / `search_query:` prefixes that `nomic-embed-text` expects.
 - Pages are chunked independently, so text crossing a page boundary is cut.
 
 ## Next steps
 
-1. Run the judged evaluation for `qwen2.5:3b` and `qwen3.5:4b` and spot-check the judge's verdicts by hand.
-2. Model comparison: record the results side by side and choose the generation model.
-3. Retrieval: embedding prefixes, de-duplication, hybrid keyword + vector search, reranking.
-4. Prompt and structured output for the chosen model.
-5. Separate PR: README, architecture and setup documentation.
+1. Retrieval: embedding task prefixes, de-duplication of overlapping chunks, hybrid keyword + vector search, reranking; measure each against the 2026-12-16 `qwen3.5:4b` run.
+2. Prompt and structured output for `qwen3.5:4b`: report conflicting sources, reject false premises, cite every paragraph.
+3. Separate PR: README, architecture and setup documentation.
