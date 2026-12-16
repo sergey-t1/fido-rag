@@ -17,11 +17,11 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
-| Tests | 82 unit tests, green in GitHub Actions |
+| Tests | 95 unit tests, green in GitHub Actions |
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | First judged run of the baseline model; spot-check the judge; then compare generation models |
+| Next step | Judged runs of `qwen2.5:3b` and `qwen3.5:4b` with `gemma4:12b` as judge; spot-check the judge |
 
 ---
 
@@ -137,9 +137,17 @@ Related documents:
   - The judge runs with temperature 0, a fixed seed and a JSON schema as output format, so its output is always valid JSON of the expected shape. A failed judge call is recorded for that case and the run continues.
   - The runner now also reports whether an expected page was retrieved, which separates retrieval misses from generation errors.
   - The runner takes `--model`, `--judge-model`, `--cases` and `--no-judge`, checks that the Ollama models are pulled before starting, and writes a JSON record of each run (answers, pages, scores; no book text) to `eval_results/`.
-  - Default judge: `qwen3.5:27b`, larger than the generation models it will grade.
 - **Not done, on purpose:** repeating each case several times. With temperature 0 and a fixed seed, repeats return identical answers (decision 9), so they add time but no information; more questions give a better estimate than repeats.
 - **Caveat:** A judge is a model and can be wrong, and it may favour answers from its own model family. Its verdicts on the first run will be spot-checked by hand before the scores are trusted.
+- **Result:** *Pending* the first local run.
+
+### 15. Models sized for the hardware (2026-12-16)
+- **Problem:** The machine is an Apple M1 Pro with 32 GB of unified memory. A 27B judge would generate about 10 tokens per second there, making a 33-case judged run take hours, and the judge and the generation model would not fit in memory together.
+- **Decision:**
+  - Generation candidate `qwen3.5:4b` (about 3.4 GB): the current generation of the same size class as the `qwen2.5:3b` baseline, so a comparison isolates the model rather than the hardware budget.
+  - Judge `gemma4:12b` (about 8 GB): three times larger than the model it grades and from a different family, which reduces the risk of the judge favouring answers from its own family.
+  - Both fit in memory at once, so Ollama does not reload models between calls.
+  - Newer models have a thinking mode. Before a run, the evaluation asks Ollama which models support it and sends `think` only to those (other models reject the field). Thinking is off for generation by default, to keep the comparison fair and fast, and left at the model's default for the judge. Any `<think>` text that still appears in an answer is removed.
 - **Result:** *Pending* the first local run.
 
 ---
@@ -157,8 +165,8 @@ Related documents:
 
 ## Next steps
 
-1. Run the judged evaluation on the baseline model and spot-check the judge's verdicts by hand.
-2. Model comparison: configurable model; compare `qwen2.5:3b` with current local models that fit in 32 GB.
+1. Run the judged evaluation for `qwen2.5:3b` and `qwen3.5:4b` and spot-check the judge's verdicts by hand.
+2. Model comparison: record the results side by side and choose the generation model.
 3. Retrieval: embedding prefixes, de-duplication, hybrid keyword + vector search, reranking.
 4. Prompt and structured output for the chosen model.
 5. Separate PR: README, architecture and setup documentation.

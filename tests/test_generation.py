@@ -69,6 +69,21 @@ class GenerationRequestTests(unittest.TestCase):
         self.assertFalse(body["stream"])
 
 
+    def test_think_field_is_sent_only_when_set(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+        generation.generate_answer("Q?", make_results(), post=post)
+        generation.generate_answer("Q?", make_results(), post=post, think=False)
+
+        self.assertNotIn("think", post.calls[0]["json"])
+        self.assertIs(post.calls[1]["json"]["think"], False)
+
+    def test_model_can_be_chosen_per_call(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+        generation.generate_answer("Q?", make_results(), post=post, model="qwen3.5:4b")
+
+        self.assertEqual(post.calls[0]["json"]["model"], "qwen3.5:4b")
+
+
 class GenerationResultTests(unittest.TestCase):
     def test_result_keeps_raw_output_and_rendered_answer(self):
         result = generation.generate_answer(
@@ -91,6 +106,12 @@ class GenerationResultTests(unittest.TestCase):
         self.assertEqual(result.duration_ms, 2500.0)
         self.assertEqual(result.done_reason, "stop")
         self.assertFalse(result.context_limit_reached)
+
+    def test_inline_thinking_is_removed_from_the_answer(self):
+        payload = dict(OLLAMA_PAYLOAD, message={"content": "<think>hmm</think>\nA zone [1]."})
+        result = generation.generate_answer("Q?", make_results(), post=FakePost(payload))
+
+        self.assertEqual(result.raw_answer, "A zone [1].")
 
     def test_missing_usage_fields_are_tolerated(self):
         payload = {"message": {"content": "Answer [1]."}}

@@ -82,6 +82,24 @@ class JudgeRequestTests(unittest.TestCase):
             self.assertEqual(request["options"]["temperature"], 0)
             self.assertFalse(request["stream"])
 
+    def test_think_field_is_sent_only_when_set(self):
+        post = FakePost(FACTS_REPLY, CLAIMS_REPLY, FACTS_REPLY, CLAIMS_REPLY)
+        judge.judge_case(make_case(), "A.", make_results(), abstained=False, post=post)
+        judge.judge_case(make_case(), "A.", make_results(), abstained=False, post=post, think=False)
+
+        self.assertNotIn("think", post.calls[0])
+        self.assertIs(post.calls[2]["think"], False)
+        self.assertIs(post.calls[3]["think"], False)
+
+    def test_judge_reply_with_inline_thinking_is_still_parsed(self):
+        reply = "<think>checking</think>" + _dumps(FACTS_REPLY)
+        verdict = judge.judge_case(
+            make_case(), "A.", make_results(), abstained=False, post=FakePost(reply, CLAIMS_REPLY)
+        )
+
+        self.assertEqual(verdict["errors"], [])
+        self.assertEqual(verdict["fact_score"], 0.5)
+
     def test_fact_prompt_numbers_facts_and_forbidden_statements(self):
         post = FakePost(FACTS_REPLY, CLAIMS_REPLY)
         judge.judge_case(make_case(), "Answer.", make_results(), abstained=False, post=post)

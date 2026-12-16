@@ -12,9 +12,9 @@ from dataclasses import dataclass
 
 from citation_validation import render_evidence_references
 from generation_context import build_messages
+from ollama_api import OLLAMA_CHAT_URL, REQUEST_TIMEOUT_SECONDS, strip_thinking
 
 
-OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 GENERATION_MODEL = "qwen2.5:3b"
 GENERATION_OPTIONS = {
     "temperature": 0,
@@ -22,7 +22,6 @@ GENERATION_OPTIONS = {
     # A 3-chunk prompt is about 2k tokens; leave headroom for a larger TOP_K.
     "num_ctx": 8192,
 }
-REQUEST_TIMEOUT_SECONDS = 180
 
 
 @dataclass(frozen=True)
@@ -49,9 +48,10 @@ class Generation:
         return bool(limit and self.prompt_tokens and self.prompt_tokens >= limit)
 
 
-def generate_answer(question, results, post=None, model=GENERATION_MODEL):
+def generate_answer(question, results, post=None, model=GENERATION_MODEL, think=None):
     """Generate an answer grounded in `results` and render its citations.
 
+    `think` is sent as Ollama's think field when not None (see ollama_api.think_value).
     `post` defaults to requests.post and can be replaced in tests.
     """
     if post is None:
@@ -59,20 +59,19 @@ def generate_answer(question, results, post=None, model=GENERATION_MODEL):
 
         post = requests.post
 
-    response = post(
-        OLLAMA_CHAT_URL,
-        json={
-            "model": model,
-            "messages": build_messages(question, results),
-            "stream": False,
-            "options": GENERATION_OPTIONS,
-        },
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
+    body = {
+        "model": model,
+        "messages": build_messages(question, results),
+        "stream": False,
+        "options": GENERATION_OPTIONS,
+    }
+    if think is not None:
+        body["think"] = think
+    response = post(OLLAMA_CHAT_URL, json=body, timeout=REQUEST_TIMEOUT_SECONDS)
     response.raise_for_status()
     payload = response.json()
 
-    raw_answer = payload["message"]["content"]
+    raw_answer = strip_thinking(payload["message"]["content"])
     total_duration = payload.get("total_duration")
     return Generation(
         answer=render_evidence_references(raw_answer, results),

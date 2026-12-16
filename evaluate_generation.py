@@ -2,7 +2,7 @@
 
 Usage:
     python evaluate_generation.py
-    python evaluate_generation.py --model qwen3.5:9b --judge-model qwen3.5:27b
+    python evaluate_generation.py --model qwen3.5:4b --judge-model gemma4:12b
     python evaluate_generation.py --cases q03,q06 --no-judge
 
 Each run prints a report and writes a JSON record (without chunk text) to
@@ -289,6 +289,14 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--model", default=GENERATION_MODEL, help="Ollama model that generates answers")
     parser.add_argument("--judge-model", default=JUDGE_MODEL, help="Ollama model that judges answers")
+    parser.add_argument(
+        "--think", choices=("off", "on", "auto"), default="off",
+        help="thinking mode of the generation model (default off; ignored for models without it)",
+    )
+    parser.add_argument(
+        "--judge-think", choices=("off", "on", "auto"), default="auto",
+        help="thinking mode of the judge model (default: the model's own default)",
+    )
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM judge")
     parser.add_argument("--cases", help="comma-separated case ids to run, e.g. q01,q03")
     parser.add_argument("--output", type=Path, help="where to write the JSON record")
@@ -327,6 +335,7 @@ def main(argv=None):
     # Runtime dependencies are imported here so unit tests do not need FAISS or Ollama.
     from generation import GENERATION_OPTIONS, generate_answer
     from judge import JUDGE_OPTIONS, judge_case
+    from ollama_api import model_capabilities, think_value
     from rag import TOP_K
     from retrieval import EMBEDDING_MODEL, load_index, search
 
@@ -335,12 +344,14 @@ def main(argv=None):
     )
     cases = select_cases(load_generation_golden_set(), args.cases)
     index, chunks = load_index()
+    think = think_value(args.think, model_capabilities(args.model))
+    judge_think = None if args.no_judge else think_value(args.judge_think, model_capabilities(args.judge_model))
 
     def generate(question, results):
-        return generate_answer(question, results, model=args.model)
+        return generate_answer(question, results, model=args.model, think=think)
 
     def judge_fn(case, answer, results, abstained):
-        return judge_case(case, answer, results, abstained, model=args.judge_model)
+        return judge_case(case, answer, results, abstained, model=args.judge_model, think=judge_think)
 
     def progress(position, total, case):
         print(f"[{position}/{total}] {case['id']}", file=sys.stderr, flush=True)
@@ -355,8 +366,10 @@ def main(argv=None):
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "model": args.model,
         "generation_options": GENERATION_OPTIONS,
+        "think": think,
         "judge_model": None if args.no_judge else args.judge_model,
         "judge_options": None if args.no_judge else JUDGE_OPTIONS,
+        "judge_think": judge_think,
         "top_k": TOP_K,
         "cases": [case["id"] for case in cases],
     }
