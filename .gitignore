@@ -11,3 +11,9 @@ storage/chunks.json
 
 # macOS metadata
 .DS_Store
+
+# Personal interview notes (kept locally, not published)
+PROJECT_STORY.txt
+
+# Local evaluation run records
+eval_results/

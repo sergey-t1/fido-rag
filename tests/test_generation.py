@@ -1,0 +1,140 @@
+import unittest
+
+import generation
+from generation_context import build_messages
+
+
+def make_results():
+    return [
+        {
+            "chunk": {
+                "text": "The zone represents a vast geographic area.",
+                "metadata": {"source": "book.pdf", "page": 63},
+            }
+        }
+    ]
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.payload
+
+
+class FakePost:
+    """Records the request and returns a canned Ollama /api/chat response."""
+
+    def __init__(self, payload):
+        self.payload = payload
+        self.calls = []
+
+    def __call__(self, url, json, timeout):
+        self.calls.append({"url": url, "json": json, "timeout": timeout})
+        return FakeResponse(self.payload)
+
+
+OLLAMA_PAYLOAD = {
+    "model": "qwen2.5:3b",
+    "message": {"role": "assistant", "content": "A zone is a vast geographic area [1]."},
+    "done_reason": "stop",
+    "prompt_eval_count": 812,
+    "eval_count": 15,
+    "total_duration": 2_500_000_000,
+}
+
+
+class GenerationRequestTests(unittest.TestCase):
+    def test_request_pins_sampling_options(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+        generation.generate_answer("What is a zone?", make_results(), post=post)
+
+        options = post.calls[0]["json"]["options"]
+        self.assertEqual(options["temperature"], 0)
+        self.assertIsInstance(options["seed"], int)
+        self.assertIsInstance(options["num_ctx"], int)
+        self.assertGreater(options["num_predict"], 0)
+
+    def test_request_sends_model_and_prompt_messages_without_streaming(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+        generation.generate_answer("What is a zone?", make_results(), post=post)
+
+        body = post.calls[0]["json"]
+        self.assertEqual(post.calls[0]["url"], generation.OLLAMA_CHAT_URL)
+        self.assertEqual(body["model"], generation.GENERATION_MODEL)
+        self.assertEqual(body["messages"], build_messages("What is a zone?", make_results()))
+        self.assertFalse(body["stream"])
+
+
+    def test_think_field_is_sent_only_when_set(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+        generation.generate_answer("Q?", make_results(), post=post)
+        generation.generate_answer("Q?", make_results(), post=post, think=False)
+
+        self.assertNotIn("think", post.calls[0]["json"])
+        self.assertIs(post.calls[1]["json"]["think"], False)
+
+    def test_model_can_be_chosen_per_call(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+        generation.generate_answer("Q?", make_results(), post=post, model="qwen3.5:4b")
+
+        self.assertEqual(post.calls[0]["json"]["model"], "qwen3.5:4b")
+
+
+class GenerationResultTests(unittest.TestCase):
+    def test_result_keeps_raw_output_and_rendered_answer(self):
+        result = generation.generate_answer(
+            "What is a zone?", make_results(), post=FakePost(OLLAMA_PAYLOAD)
+        )
+
+        self.assertEqual(result.raw_answer, "A zone is a vast geographic area [1].")
+        self.assertIn("(Sources: book.pdf, p. 63)", result.answer)
+        self.assertNotIn("[1]", result.answer)
+
+    def test_result_reports_usage_and_configuration(self):
+        result = generation.generate_answer(
+            "What is a zone?", make_results(), post=FakePost(OLLAMA_PAYLOAD)
+        )
+
+        self.assertEqual(result.model, "qwen2.5:3b")
+        self.assertEqual(result.options, generation.GENERATION_OPTIONS)
+        self.assertEqual(result.prompt_tokens, 812)
+        self.assertEqual(result.completion_tokens, 15)
+        self.assertEqual(result.duration_ms, 2500.0)
+        self.assertEqual(result.done_reason, "stop")
+        self.assertFalse(result.context_limit_reached)
+
+    def test_inline_thinking_is_removed_from_the_answer(self):
+        payload = dict(OLLAMA_PAYLOAD, message={"content": "<think>hmm</think>\nA zone [1]."})
+        result = generation.generate_answer("Q?", make_results(), post=FakePost(payload))
+
+        self.assertEqual(result.raw_answer, "A zone [1].")
+
+    def test_missing_usage_fields_are_tolerated(self):
+        payload = {"message": {"content": "Answer [1]."}}
+        result = generation.generate_answer(
+            "What is a zone?", make_results(), post=FakePost(payload)
+        )
+
+        self.assertIsNone(result.prompt_tokens)
+        self.assertIsNone(result.duration_ms)
+        self.assertFalse(result.context_limit_reached)
+
+    def test_prompt_filling_the_context_window_is_flagged(self):
+        payload = dict(
+            OLLAMA_PAYLOAD,
+            prompt_eval_count=generation.GENERATION_OPTIONS["num_ctx"],
+        )
+        result = generation.generate_answer(
+            "What is a zone?", make_results(), post=FakePost(payload)
+        )
+
+        self.assertTrue(result.context_limit_reached)
+
+
+if __name__ == "__main__":
+    unittest.main()
