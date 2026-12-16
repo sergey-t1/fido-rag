@@ -129,6 +129,16 @@ class JudgeScoringTests(unittest.TestCase):
         self.assertEqual(verdict["facts"][1]["verdict"], "contradicted")
         self.assertEqual(verdict["errors"], [])
 
+    def test_usage_counts_calls_and_completion_tokens(self):
+        class CountedResponse(FakeResponse):
+            def json(self):
+                return {"message": {"content": self.content}, "eval_count": 100}
+
+        post = Mock(side_effect=[CountedResponse(_dumps(FACTS_REPLY)), CountedResponse(_dumps(CLAIMS_REPLY))])
+        verdict = judge.judge_case(make_case(), "Answer.", make_results(), abstained=False, post=post)
+
+        self.assertEqual(verdict["usage"], {"calls": 2, "completion_tokens": 200})
+
     def test_partial_verdicts_count_half(self):
         reply = {
             "facts": [

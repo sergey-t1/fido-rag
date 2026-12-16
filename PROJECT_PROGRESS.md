@@ -17,7 +17,7 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
-| Tests | 97 unit tests, green in GitHub Actions |
+| Tests | 98 unit tests, green in GitHub Actions |
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
@@ -147,13 +147,13 @@ Related documents:
   - Generation candidate `qwen3.5:4b` (about 3.4 GB): the current generation of the same size class as the `qwen2.5:3b` baseline, so a comparison isolates the model rather than the hardware budget.
   - Judge `gemma4:12b` (about 8 GB): three times larger than the model it grades and from a different family, which reduces the risk of the judge favouring answers from its own family.
   - Both fit in memory at once, so Ollama does not reload models between calls.
-  - Newer models have a thinking mode. Before a run, the evaluation asks Ollama which models support it and sends `think` only to those (other models reject the field). Thinking is off for generation by default, to keep the comparison fair and fast, and left at the model's default for the judge. Any `<think>` text that still appears in an answer is removed.
+  - Newer models have a thinking mode. Before a run, the evaluation asks Ollama which models support it and sends `think` only to those (other models reject the field). Thinking is off for generation by default, to keep the comparison fair and fast; the judge's default was changed to off as well in decision 16. Any `<think>` text that still appears in an answer is removed.
 - **Result:** A single-case run (q03) finished in under a minute with correct judge verdicts. A full run stalled on the second case for over five minutes.
 
 ### 16. Bounded output and per-step timing (2026-12-16)
 - **Problem:** The full run stalled with no sign of whether generation or the judge was slow. Nothing limited answer length, so a looping model could write until the 8192-token window was full, and the judge would then grade that text.
 - **Decision:** Cap generated answers at 768 tokens and judge replies at 1536 (`num_predict`); a judge reply cut at the limit is recorded as a judge error for that case. The runner prints the time, token counts and stop reason of every generation and judge step.
-- **Result:** *Pending* the next local run.
+- **Result:** On q01–q02, generation took 5–8 s per case, but the judge took about 110 s per case and reported errors. The likely cause is the judge's thinking mode: thinking tokens count against the 1536-token reply limit, so replies were cut. Judge thinking is now off by default (`--judge-think on` restores it), and the runner prints the judge's token count and error text per case to confirm the cause on the next run.
 
 ---
 

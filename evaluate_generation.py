@@ -295,8 +295,8 @@ def parse_args(argv=None):
         help="thinking mode of the generation model (default off; ignored for models without it)",
     )
     parser.add_argument(
-        "--judge-think", choices=("off", "on", "auto"), default="auto",
-        help="thinking mode of the judge model (default: the model's own default)",
+        "--judge-think", choices=("off", "on", "auto"), default="off",
+        help="thinking mode of the judge model (default off; thinking tokens count against its reply limit)",
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM judge")
     parser.add_argument("--cases", help="comma-separated case ids to run, e.g. q01,q03")
@@ -364,8 +364,13 @@ def main(argv=None):
     def judge_fn(case, answer, results, abstained):
         started = time.monotonic()
         verdict = judge_case(case, answer, results, abstained, model=args.judge_model, think=judge_think)
-        errors = f", {len(verdict['errors'])} error(s)" if verdict["errors"] else ""
-        log(f"    judge {time.monotonic() - started:.1f}s{errors}")
+        usage = verdict["usage"]
+        log(
+            f"    judge {time.monotonic() - started:.1f}s "
+            f"({usage['calls']} calls, {usage['completion_tokens']} completion tokens)"
+        )
+        for error in verdict["errors"]:
+            log(f"    judge error: {error}")
         return verdict
 
     def progress(position, total, case):

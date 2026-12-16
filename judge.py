@@ -112,7 +112,7 @@ def _numbered(items):
     return "\n".join(f"{number}. {item}" for number, item in enumerate(items, start=1)) or "(none)"
 
 
-def _call(system_prompt, user_prompt, schema, model, post, think=None):
+def _call(system_prompt, user_prompt, schema, model, post, think=None, usage=None):
     if post is None:
         import requests
 
@@ -133,6 +133,9 @@ def _call(system_prompt, user_prompt, schema, model, post, think=None):
     response = post(OLLAMA_CHAT_URL, json=body, timeout=REQUEST_TIMEOUT_SECONDS)
     response.raise_for_status()
     payload = response.json()
+    if usage is not None:
+        usage["calls"] += 1
+        usage["completion_tokens"] += payload.get("eval_count") or 0
     if payload.get("done_reason") == "length":
         raise JudgeError(f"judge reply was cut at num_predict={JUDGE_OPTIONS['num_predict']} tokens")
     content = strip_thinking(payload["message"]["content"])
@@ -149,7 +152,7 @@ def _by_id(items, count, label):
     return [found[number] for number in range(1, count + 1)]
 
 
-def check_facts(question, answer, expected_facts, must_not_claim, model=JUDGE_MODEL, post=None, think=None):
+def check_facts(question, answer, expected_facts, must_not_claim, model=JUDGE_MODEL, post=None, think=None, usage=None):
     """Grade the answer against expected facts and forbidden statements."""
     user_prompt = (
         f"Question:\n{question}\n\n"
@@ -157,7 +160,7 @@ def check_facts(question, answer, expected_facts, must_not_claim, model=JUDGE_MO
         f"Reference facts:\n{_numbered(expected_facts)}\n\n"
         f"Forbidden statements:\n{_numbered(must_not_claim)}"
     )
-    verdicts = _call(FACT_SYSTEM_PROMPT, user_prompt, FACT_SCHEMA, model, post, think)
+    verdicts = _call(FACT_SYSTEM_PROMPT, user_prompt, FACT_SCHEMA, model, post, think, usage)
 
     facts = _by_id(verdicts.get("facts", []), len(expected_facts), "fact")
     forbidden = _by_id(verdicts.get("forbidden", []), len(must_not_claim), "forbidden")
@@ -173,13 +176,13 @@ def check_facts(question, answer, expected_facts, must_not_claim, model=JUDGE_MO
     }
 
 
-def check_faithfulness(answer, results, model=JUDGE_MODEL, post=None, think=None):
+def check_faithfulness(answer, results, model=JUDGE_MODEL, post=None, think=None, usage=None):
     """Split the answer into claims and check each against the retrieved excerpts."""
     user_prompt = (
         f"Source excerpts:\n\n{build_context(results) or '(no excerpts)'}\n\n"
         f"Answer:\n{answer}"
     )
-    verdicts = _call(FAITHFULNESS_SYSTEM_PROMPT, user_prompt, FAITHFULNESS_SCHEMA, model, post, think)
+    verdicts = _call(FAITHFULNESS_SYSTEM_PROMPT, user_prompt, FAITHFULNESS_SCHEMA, model, post, think, usage)
     claims = verdicts.get("claims", [])
     if not all(isinstance(item, dict) and item.get("supported") in CLAIM_SCORES for item in claims):
         raise JudgeError("judge returned a claim without a valid verdict")
@@ -201,13 +204,16 @@ def judge_case(case, answer, results, abstained, model=JUDGE_MODEL, post=None, t
         "claims": [],
         "faithfulness": None,
         "errors": [],
+        "usage": {"calls": 0, "completion_tokens": 0},
     }
     expected_facts = case.get("expected_facts", [])
     must_not_claim = case.get("must_not_claim", [])
 
     if expected_facts or must_not_claim:
         try:
-            facts = check_facts(case["question"], answer, expected_facts, must_not_claim, model, post, think)
+            facts = check_facts(
+                case["question"], answer, expected_facts, must_not_claim, model, post, think, verdict["usage"]
+            )
             verdict["facts"] = facts["facts"]
             verdict["forbidden"] = facts["forbidden"]
             verdict["fact_score"] = _mean([FACT_SCORES[item["verdict"]] for item in facts["facts"]])
@@ -217,7 +223,7 @@ def judge_case(case, answer, results, abstained, model=JUDGE_MODEL, post=None, t
 
     if not abstained:
         try:
-            claims = check_faithfulness(answer, results, model, post, think)
+            claims = check_faithfulness(answer, results, model, post, think, verdict["usage"])
             verdict["claims"] = claims
             verdict["faithfulness"] = _mean([CLAIM_SCORES[item["supported"]] for item in claims])
         except Exception as error:  # noqa: BLE001

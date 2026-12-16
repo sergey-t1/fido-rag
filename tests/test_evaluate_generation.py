@@ -254,6 +254,7 @@ class CommandLineTests(unittest.TestCase):
 
         self.assertEqual((args.model, args.judge_model), (GENERATION_MODEL, JUDGE_MODEL))
         self.assertFalse(args.no_judge)
+        self.assertEqual((args.think, args.judge_think), ("off", "off"))
 
     def test_case_selection_keeps_golden_set_order_and_rejects_unknown_ids(self):
         cases = [make_case(case_id=case_id) for case_id in ("q01", "q02", "q03")]
