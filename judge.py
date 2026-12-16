@@ -29,36 +29,38 @@ JUDGE_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 1
 FACT_SCORES = {"present": 1.0, "partial": 0.5, "absent": 0.0, "contradicted": 0.0}
 CLAIM_SCORES = {"yes": 1.0, "partial": 0.5, "no": 0.0}
 
-# "reason" comes before the verdict so the model states its evidence first.
-FACT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "facts": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "integer"},
-                    "reason": {"type": "string"},
-                    "verdict": {"type": "string", "enum": list(FACT_SCORES)},
-                },
-                "required": ["id", "reason", "verdict"],
-            },
+def _numbered_items(count, properties, required):
+    """An array of exactly `count` objects whose ids are 1..count."""
+    item = {
+        "type": "object",
+        "properties": {"id": {"type": "integer", "enum": list(range(1, count + 1))}, **properties},
+        "required": ["id", *required],
+    }
+    if not count:
+        item["properties"]["id"] = {"type": "integer"}
+    return {"type": "array", "items": item, "minItems": count, "maxItems": count}
+
+
+def fact_schema(fact_count, forbidden_count):
+    """JSON schema for one fact-check reply, sized to the case.
+
+    Fixing the array lengths and allowed ids in the schema lets Ollama's
+    constrained decoding rule out invented or missing items. "reason" comes
+    before the verdict so the model states its evidence first.
+    """
+    return {
+        "type": "object",
+        "properties": {
+            "facts": _numbered_items(
+                fact_count,
+                {"reason": {"type": "string"}, "verdict": {"type": "string", "enum": list(FACT_SCORES)}},
+                ["reason", "verdict"],
+            ),
+            "forbidden": _numbered_items(forbidden_count, {"asserted": {"type": "boolean"}}, ["asserted"]),
         },
-        "forbidden": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "integer"},
-                    "asserted": {"type": "boolean"},
-                },
-                "required": ["id", "asserted"],
-            },
-        },
-    },
-    "required": ["facts", "forbidden"],
-}
+        "required": ["facts", "forbidden"],
+    }
+
 
 FAITHFULNESS_SCHEMA = {
     "type": "object",
@@ -146,6 +148,8 @@ def _call(system_prompt, user_prompt, schema, model, post, think=None, usage=Non
 
 
 def _by_id(items, count, label):
+    if count == 0:
+        return []  # nothing was asked; ignore anything the model added
     found = {item.get("id"): item for item in items if isinstance(item, dict)}
     if sorted(found) != list(range(1, count + 1)):
         raise JudgeError(f"judge returned {label} ids {sorted(found)}, expected 1..{count}")
@@ -160,7 +164,10 @@ def check_facts(question, answer, expected_facts, must_not_claim, model=JUDGE_MO
         f"Reference facts:\n{_numbered(expected_facts)}\n\n"
         f"Forbidden statements:\n{_numbered(must_not_claim)}"
     )
-    verdicts = _call(FACT_SYSTEM_PROMPT, user_prompt, FACT_SCHEMA, model, post, think, usage)
+    verdicts = _call(
+        FACT_SYSTEM_PROMPT, user_prompt, fact_schema(len(expected_facts), len(must_not_claim)),
+        model, post, think, usage,
+    )
 
     facts = _by_id(verdicts.get("facts", []), len(expected_facts), "fact")
     forbidden = _by_id(verdicts.get("forbidden", []), len(must_not_claim), "forbidden")

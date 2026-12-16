@@ -77,7 +77,7 @@ class JudgeRequestTests(unittest.TestCase):
         judge.judge_case(make_case(), "Answer [1].", make_results(), abstained=False, post=post)
 
         fact_request, claims_request = post.calls
-        self.assertEqual(fact_request["format"], judge.FACT_SCHEMA)
+        self.assertEqual(fact_request["format"], judge.fact_schema(2, 1))
         self.assertEqual(claims_request["format"], judge.FAITHFULNESS_SCHEMA)
         for request in post.calls:
             self.assertEqual(request["options"]["temperature"], 0)
@@ -114,6 +114,24 @@ class JudgeRequestTests(unittest.TestCase):
         judge.judge_case(make_case(), "Answer.", make_results(), abstained=False, post=post)
 
         self.assertIn("[1] Source: book.pdf\nPage: 69", post.calls[1]["messages"][1]["content"])
+
+
+class FactSchemaTests(unittest.TestCase):
+    def test_schema_fixes_item_counts_and_ids(self):
+        schema = judge.fact_schema(3, 1)
+        facts = schema["properties"]["facts"]
+        forbidden = schema["properties"]["forbidden"]
+
+        self.assertEqual((facts["minItems"], facts["maxItems"]), (3, 3))
+        self.assertEqual(facts["items"]["properties"]["id"]["enum"], [1, 2, 3])
+        self.assertEqual(facts["items"]["properties"]["verdict"]["enum"], list(judge.FACT_SCORES))
+        self.assertEqual((forbidden["minItems"], forbidden["maxItems"]), (1, 1))
+
+    def test_empty_list_allows_no_items(self):
+        forbidden = judge.fact_schema(2, 0)["properties"]["forbidden"]
+
+        self.assertEqual((forbidden["minItems"], forbidden["maxItems"]), (0, 0))
+        self.assertNotIn("enum", forbidden["items"]["properties"]["id"])
 
 
 class JudgeScoringTests(unittest.TestCase):
@@ -208,6 +226,23 @@ class JudgeErrorTests(unittest.TestCase):
         judge.judge_case(make_case(), "A.", make_results(), abstained=False, post=post)
 
         self.assertGreater(post.calls[0]["options"]["num_predict"], 0)
+
+    def test_extra_forbidden_items_are_ignored_when_none_were_asked(self):
+        reply = {
+            "facts": [
+                {"id": 1, "reason": "", "verdict": "present"},
+                {"id": 2, "reason": "", "verdict": "present"},
+            ],
+            "forbidden": [{"id": 1, "asserted": False}],
+        }
+        verdict = judge.judge_case(
+            make_case(must_not_claim=[]), "A.", make_results(), abstained=False,
+            post=FakePost(reply, CLAIMS_REPLY),
+        )
+
+        self.assertEqual(verdict["errors"], [])
+        self.assertEqual(verdict["forbidden"], [])
+        self.assertEqual(verdict["fact_score"], 1.0)
 
     def test_invalid_json_is_recorded_as_error(self):
         verdict = judge.judge_case(
