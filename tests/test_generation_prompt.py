@@ -113,7 +113,9 @@ class BenchmarkIndependenceTests(unittest.TestCase):
 
 
 def prompts():
-    return {"text": SYSTEM_PROMPT}
+    from structured_answer import STRUCTURED_SYSTEM_PROMPT
+
+    return {"text": SYSTEM_PROMPT, "json": STRUCTURED_SYSTEM_PROMPT}
 
 
 if __name__ == "__main__":

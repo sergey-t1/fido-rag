@@ -58,7 +58,11 @@ def build_context(results):
     return "\n\n---\n\n".join(context_parts)
 
 
-def build_messages(question, results):
+TEXT_USER_INSTRUCTION = """Answer using only the retrieved context. Add the reference number(s) for the
+supporting chunk(s) after every factual paragraph. Do not invent references."""
+
+
+def build_messages(question, results, system_prompt=SYSTEM_PROMPT, instruction=TEXT_USER_INSTRUCTION):
     """Return the chat messages sent to the generation model."""
     context = build_context(results)
 
@@ -69,10 +73,9 @@ def build_messages(question, results):
 User question:
 {question}
 
-Answer using only the retrieved context. Add the reference number(s) for the
-supporting chunk(s) after every factual paragraph. Do not invent references."""
+{instruction}"""
 
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]

@@ -108,6 +108,7 @@ def summarize(evaluations):
         "forbidden_violations": sum(j["forbidden_violations"] for j in judged),
         "faithfulness": _mean([j["faithfulness"] for j in judged]),
         "judge_errors": sum(len(j["errors"]) for j in judged),
+        "format_errors": sum(bool(getattr(e["generation"], "format_error", None)) for e in evaluations),
     }
 
 
@@ -238,6 +239,8 @@ def print_summary(evaluations):
         print(f"- Faithfulness to retrieved text (judge): {_percent(summary['faithfulness'])}")
         print(f"- Forbidden claims asserted: {summary['forbidden_violations']}")
         print(f"- Judge errors: {summary['judge_errors']}")
+    if summary["format_errors"]:
+        print(f"- Answers that were not valid structured output: {summary['format_errors']}")
 
 
 def build_record(evaluations, config):
@@ -262,6 +265,8 @@ def build_record(evaluations, config):
             ],
             "expected_page_retrieved": evaluation["expected_page_retrieved"],
             "raw_answer": generation.raw_answer,
+            "raw_output": getattr(generation, "raw_output", None),
+            "format_error": getattr(generation, "format_error", None),
             "answer": generation.answer,
             "usage": {
                 "prompt_tokens": generation.prompt_tokens,
@@ -285,6 +290,7 @@ def default_output_path(model, now=None):
 
 def parse_args(argv=None):
     from generation import GENERATION_MODEL
+    from generation import ANSWER_FORMATS, DEFAULT_ANSWER_FORMAT
     from judge import JUDGE_MODEL
     from retrieval import DEFAULT_MODE, INDEX_DIR, SEARCH_MODES, TOP_K
 
@@ -298,6 +304,10 @@ def parse_args(argv=None):
     parser.add_argument(
         "--judge-think", choices=("off", "on", "auto"), default="off",
         help="thinking mode of the judge model (default off; thinking tokens count against its reply limit)",
+    )
+    parser.add_argument(
+        "--answer-format", choices=ANSWER_FORMATS, default=DEFAULT_ANSWER_FORMAT,
+        help="text: inline [n] references; json: structured output tied to chunk numbers",
     )
     parser.add_argument("--retrieval-mode", choices=SEARCH_MODES, default=DEFAULT_MODE, help="search mode")
     parser.add_argument("--top-k", type=int, default=TOP_K, help="number of chunks given to the model")
@@ -356,7 +366,7 @@ def main(argv=None):
 
     def generate(question, results):
         started = time.monotonic()
-        generation = generate_answer(question, results, model=args.model, think=think)
+        generation = generate_answer(question, results, model=args.model, think=think, answer_format=args.answer_format)
         log(
             f"    generate {time.monotonic() - started:.1f}s "
             f"(prompt {generation.prompt_tokens}, completion {generation.completion_tokens} tokens, "
@@ -396,6 +406,7 @@ def main(argv=None):
         "judge_options": None if args.no_judge else JUDGE_OPTIONS,
         "judge_think": judge_think,
         "top_k": args.top_k,
+        "answer_format": args.answer_format,
         "retrieval_mode": args.retrieval_mode,
         "index_manifest": retriever.manifest,
         "cases": [case["id"] for case in cases],

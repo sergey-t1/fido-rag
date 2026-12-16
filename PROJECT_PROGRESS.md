@@ -17,10 +17,10 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
-| Tests | 136 unit tests, green in GitHub Actions |
+| Tests | 153 unit tests, green in GitHub Actions |
 | Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
 | Main problem | The answer side: lead-in lines without citations, no report of conflicting sources, some facts dropped when the context is longer |
-| In progress | PR #4 *Retrieval quality* ready to merge; PR #3 merged |
+| In progress | Structured answers (branch `feature/structured-answers`); PRs #3 and #4 merged |
 | Next step | Prompt and structured output: no uncited lead-ins, report conflicts, keep all facts |
 
 ---
@@ -214,11 +214,19 @@ Related documents:
   - Costs: about 900 more prompt tokens and 40% longer generation.
   - Fewer answers cite every paragraph (14/30 vs 18/28), mostly because of uncited lead-in lines; three answers lost facts with the longer context. Both go to the prompt work rather than being hidden by a metric change.
 
+### 22. Structured answers instead of prompt rules (2026-12-16)
+- **Problem:** After decision 21 the remaining errors are on the answer side: uncited lead-in lines, conflicting sources never reported (q27, q28), refusals followed by cited facts that count as answers (q29), and facts dropped with the longer context. The text prompt already asks for all of this; a 4B model does not follow it reliably. The prompt also still named the HOST/ZONE mapping, the expected answer of q03 (audit finding).
+- **Decision:**
+  - Remove the benchmark answer from the prompt; a contract test now fails if any system prompt names a technical term from the golden set.
+  - Add a `json` answer format: Ollama's constrained decoding fills a JSON schema with `answerable`, `paragraphs` (each with chunk numbers, at least one, only existing ones) and `conflicts` (at least two chunk numbers). The application renders it as text with `[n]` references, so citation checks, page rendering and the judge stay unchanged. Invalid output is recorded as a format error, never passed off as an answer.
+  - `num_predict` raised from 768 to 1024 for the longer JSON; no text answer reached 768 in decision 21.
+  - The default stays `text` until a judged run compares the two formats with hybrid K = 5.
+- **Result:** *Pending:* judged runs of `text` (prompt without the leak) and `json`.
+
 ---
 
 ## Known issues
 
-- The system prompt contains the expected answer of benchmark case `test_003`.
 - The model does not report conflicting sources (q27, q28). With hybrid retrieval it does reject the false premise of q32.
 - Uncited lead-in lines ("Based on the provided documents, here are…") lower the every-paragraph citation count.
 - Phrases like "the documents do not specify…" are not recognised as declining, and a refusal followed by related cited facts (q29 at K = 5) counts as an answer.
