@@ -172,5 +172,17 @@ class RetrieverTests(unittest.TestCase):
             Retriever(FakeVectors([[1.0, 0.0]]), [make_chunk(0, 1, "a"), make_chunk(1, 2, "b")], manifest())
 
 
+class DefaultsTests(unittest.TestCase):
+    def test_default_mode_is_a_known_mode(self):
+        self.assertIn(retrieval.DEFAULT_MODE, retrieval.SEARCH_MODES)
+
+    def test_default_context_fits_the_generation_window(self):
+        from chunker import CHUNK_SIZE
+        from generation import GENERATION_OPTIONS
+
+        reserved = GENERATION_OPTIONS["num_predict"] + 1500  # answer + system prompt and question
+        self.assertLessEqual(retrieval.TOP_K * CHUNK_SIZE + reserved, GENERATION_OPTIONS["num_ctx"])
+
+
 if __name__ == "__main__":
     unittest.main()

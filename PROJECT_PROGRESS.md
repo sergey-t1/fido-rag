@@ -16,12 +16,12 @@ Related documents:
 | | |
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
-| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search, BM25 keyword search or both fused (top 3) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
-| Tests | 135 unit tests, green in GitHub Actions |
-| Works | `qwen3.5:4b`: 69% fact score, 97% faithfulness, citations in every answer; unanswerable questions declined (3/3) |
-| Main problem | Vector retrieval misses the answer page in 3 of 30 cases; hybrid search cuts this to 1 (K = 3) or 0 (K = 5), not yet confirmed end to end |
-| In progress | Retrieval quality (branch `feature/retrieval-quality`); PR #3 *Generation reliability* is ready to merge |
-| Next step | Confirm hybrid search (K = 3 vs 5) with a judged generation run, then make it the default |
+| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
+| Tests | 136 unit tests, green in GitHub Actions |
+| Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
+| Main problem | The answer side: lead-in lines without citations, no report of conflicting sources, some facts dropped when the context is longer |
+| In progress | PR #4 *Retrieval quality* ready to merge; PR #3 merged |
+| Next step | Prompt and structured output: no uncited lead-ins, report conflicts, keep all facts |
 
 ---
 
@@ -196,19 +196,38 @@ Related documents:
   - Caveat: the golden questions were written from the pages, so they may share more words with them than real users' questions do; this can flatter keyword search.
   - *Pending:* a judged generation run with hybrid search at K = 3 and K = 5 against the `qwen3.5:4b` baseline, before changing the default.
 
+### 21. Hybrid search with five chunks becomes the default (2026-12-16)
+- **Problem:** Decision 20 showed hybrid search finds the right pages more often, but better retrieval only matters if the answers get better. And more chunks give more coverage but a longer prompt for a 4B model.
+- **Decision:** Judged runs with hybrid search at K = 3 and K = 5, everything else as in the `qwen3.5:4b` baseline (vector, K = 3). Full table: [docs/results/retrieval-comparison.md](docs/results/retrieval-comparison.md).
+- **Result:** Hybrid with K = 5 is the new default.
+
+  | | Vector, K = 3 | Hybrid, K = 3 | Hybrid, K = 5 |
+  |---|---|---|---|
+  | Expected page retrieved | 27/30 | 29/30 | 30/30 |
+  | Fact score | 69% | 81% | 84% |
+  | Multi-page fact score | 56% | 45% | 70% |
+  | Faithfulness | 97% | 97% | 96% |
+  | Generation time | 7.2 s | 7.8 s | 10.1 s |
+
+  - The three retrieval failures (q10, q19, q24) now score 1.0, and the false-premise question q32 is answered correctly once the right pages are found.
+  - K = 3 hybrid is worse on multi-page questions: keyword hits push out the second page. K = 5 has room for both.
+  - Costs: about 900 more prompt tokens and 40% longer generation.
+  - Fewer answers cite every paragraph (14/30 vs 18/28), mostly because of uncited lead-in lines; three answers lost facts with the longer context. Both go to the prompt work rather than being hidden by a metric change.
+
 ---
 
 ## Known issues
 
 - The system prompt contains the expected answer of benchmark case `test_003`.
-- Neither model reports conflicting sources or rejects a false premise.
-- Phrases like "the documents do not specify…" are not recognised as declining.
-- Overlapping chunks from the same page can take two of the three context slots.
-- The local index must be rebuilt (`python build_index.py`) to use the task prefixes; until then the old index is used without them.
+- The model does not report conflicting sources (q27, q28). With hybrid retrieval it does reject the false premise of q32.
+- Uncited lead-in lines ("Based on the provided documents, here are…") lower the every-paragraph citation count.
+- Phrases like "the documents do not specify…" are not recognised as declining, and a refusal followed by related cited facts (q29 at K = 5) counts as an answer.
+- Overlapping chunks from the same page can take two of the five context slots.
+- An index built before 2026-12-16 has no `index_meta.json` and is used without task prefixes; rebuild it with `python build_index.py`.
 - Pages are chunked independently, so text crossing a page boundary is cut.
 
 ## Next steps
 
-1. Retrieval: judged runs with hybrid search at K = 3 and K = 5 against the 2026-12-16 `qwen3.5:4b` run; make the winner the default. De-duplication and reranking only if the judged run still shows retrieval misses.
-2. Prompt and structured output for `qwen3.5:4b`: report conflicting sources, reject false premises, cite every paragraph.
-3. Separate PR: README, architecture and setup documentation.
+1. Prompt and structured output for `qwen3.5:4b`: no uncited lead-ins, report conflicting sources, keep every fact when the context is longer; measured against the hybrid K = 5 run.
+2. Separate PR: README, architecture and setup documentation, and an MCP server that exposes cited search as a tool.
+3. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.

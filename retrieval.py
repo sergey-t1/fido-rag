@@ -30,9 +30,10 @@ INDEX_FILE = "index.faiss"
 CHUNKS_FILE = "chunks.json"
 MANIFEST_FILE = "index_meta.json"
 
-TOP_K = 3
+# Chosen by the judged comparison of 2026-12-16 (PROJECT_PROGRESS.md, decision 21).
+TOP_K = 5
 SEARCH_MODES = ("vector", "keyword", "hybrid")
-DEFAULT_MODE = "vector"
+DEFAULT_MODE = "hybrid"
 # Hybrid search fuses this many candidates from each method.
 HYBRID_CANDIDATES = 20
 # Standard reciprocal rank fusion constant; damps the weight of the top ranks.
