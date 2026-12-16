@@ -20,7 +20,7 @@ GENERATION_MODEL = "qwen3.5:4b"
 GENERATION_OPTIONS = {
     "temperature": 0,
     "seed": 42,
-    # A 3-chunk prompt is about 2k tokens; leave headroom for a larger TOP_K.
+    # A 5-chunk prompt is about 2.7k tokens; 8192 leaves room for the answer and a larger TOP_K.
     "num_ctx": 8192,
     # Answers are a few paragraphs; the cap stops a looping model from filling the window.
     "num_predict": 768,

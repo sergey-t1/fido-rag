@@ -5,7 +5,7 @@ A short, human-readable record of how this project was built and why. Each entry
 Related documents:
 - [docs/AUDIT.md](docs/AUDIT.md): audit of the generation work before remediation.
 - [RAG_EXPERIMENT_LOG.md](RAG_EXPERIMENT_LOG.md): raw, append-only log of interactive queries.
-- [generation_golden_set.json](generation_golden_set.json), [golden_set.json](golden_set.json): evaluation cases.
+- [generation_golden_set.json](generation_golden_set.json): the 33 evaluation cases, used for both retrieval and generation. [golden_set.json](golden_set.json) is the early 3-case set, no longer used by the code.
 
 **How this file is maintained:** every change that is an engineering decision adds or updates an entry here in the same commit. Results are written only after they were measured; until then the entry says *pending*.
 
@@ -16,12 +16,12 @@ Related documents:
 | | |
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
-| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
-| Tests | 104 unit tests, green in GitHub Actions |
-| Works | `qwen3.5:4b`: 69% fact score, 97% faithfulness, citations in every answer; unanswerable questions declined (3/3) |
-| Main problem | Retrieval misses the answer page in 3 of 30 cases and rarely brings all pages of a multi-page answer |
-| In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
-| Next step | Retrieval: embedding prefixes, de-duplication, hybrid search and reranking, measured with the judged evaluation |
+| Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
+| Tests | 136 unit tests, green in GitHub Actions |
+| Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
+| Main problem | The answer side: lead-in lines without citations, no report of conflicting sources, some facts dropped when the context is longer |
+| In progress | PR #4 *Retrieval quality* ready to merge; PR #3 merged |
+| Next step | Prompt and structured output: no uncited lead-ins, report conflicts, keep all facts |
 
 ---
 
@@ -175,20 +175,59 @@ Related documents:
   - The judge was right on almost all checked verdicts; two were questionable (a statement about what the documents contain counted as unsupported, and one wrong label that did not change the score).
 - **What both models miss, and what comes next:** Three answers fail because retrieval did not find the page (q10, q19, q24), and answers spread over several pages score 56%, so retrieval is now the main limit. Neither model reports conflicting sources or rejects a false premise; that is prompt work after retrieval.
 
+### 20. A fast retrieval benchmark and three search modes (2026-12-16)
+- **Problem:** Every retrieval idea so far could only be checked through a full judged run (about 20 minutes). The retrieval golden set had 2 annotated cases. The index did not record how it was embedded, so documents and queries could silently be embedded differently.
+- **Decision:**
+  - `evaluate_retrieval.py` now scores retrieval alone on the 30 answerable golden cases (Hit Rate, Recall, MRR, Precision, unique pages at K = 1, 3, 5, 10) for several search modes in one run, in seconds. Run records go to `eval_results/` without chunk text.
+  - `build_index.py` writes `index_meta.json` (embedding model, task prefixes, dimension, chunk count and settings). Queries are embedded with the same prefix setting as the documents, and a mismatched index is refused. An index without the file is read as the old one, without prefixes.
+  - `nomic-embed-text` gets the `search_document:` / `search_query:` prefixes it was trained with (decision 11). `--no-prefixes` rebuilds the old index for comparison.
+  - Search modes: `vector` (FAISS), `keyword` (BM25, written in about 60 lines, no new dependency) and `hybrid` (top 20 from each fused by reciprocal rank fusion). The default stays `vector` until measured.
+- **Result** (30 cases, local run on 2026-12-16; Hit Rate / Recall / MRR):
+
+  | Retrieval | K = 1 hit | K = 3 | K = 5 | Misses at K = 3 |
+  |---|---|---|---|---|
+  | Vector, no prefixes (old index) | 73% | 90% / 80% / 0.81 | 93% / 83% / 0.82 | q10, q19, q24 |
+  | Vector, task prefixes | 63% | 93% / 80% / 0.77 | 93% / 84% / 0.77 | q19, q24 |
+  | Keyword (BM25) | 73% | 90% / 81% / 0.79 | 97% / 90% / 0.81 | q06, q08, q10 |
+  | **Hybrid** (prefixes + BM25) | **80%** | **97% / 86% / 0.86** | **100% / 92% / 0.87** | q10 |
+
+  - Hybrid search is the best on every metric. Vector and keyword search miss different questions, and fusing them leaves one miss at K = 3 and none at K = 5.
+  - Task prefixes did not help vector search on their own: one more hit at K = 3, but the first result is right less often (63% vs 73%). The documented setting is kept because hybrid search was measured with it.
+  - Caveat: the golden questions were written from the pages, so they may share more words with them than real users' questions do; this can flatter keyword search.
+  - *Pending:* a judged generation run with hybrid search at K = 3 and K = 5 against the `qwen3.5:4b` baseline, before changing the default.
+
+### 21. Hybrid search with five chunks becomes the default (2026-12-16)
+- **Problem:** Decision 20 showed hybrid search finds the right pages more often, but better retrieval only matters if the answers get better. And more chunks give more coverage but a longer prompt for a 4B model.
+- **Decision:** Judged runs with hybrid search at K = 3 and K = 5, everything else as in the `qwen3.5:4b` baseline (vector, K = 3). Full table: [docs/results/retrieval-comparison.md](docs/results/retrieval-comparison.md).
+- **Result:** Hybrid with K = 5 is the new default.
+
+  | | Vector, K = 3 | Hybrid, K = 3 | Hybrid, K = 5 |
+  |---|---|---|---|
+  | Expected page retrieved | 27/30 | 29/30 | 30/30 |
+  | Fact score | 69% | 81% | 84% |
+  | Multi-page fact score | 56% | 45% | 70% |
+  | Faithfulness | 97% | 97% | 96% |
+  | Generation time | 7.2 s | 7.8 s | 10.1 s |
+
+  - The three retrieval failures (q10, q19, q24) now score 1.0, and the false-premise question q32 is answered correctly once the right pages are found.
+  - K = 3 hybrid is worse on multi-page questions: keyword hits push out the second page. K = 5 has room for both.
+  - Costs: about 900 more prompt tokens and 40% longer generation.
+  - Fewer answers cite every paragraph (14/30 vs 18/28), mostly because of uncited lead-in lines; three answers lost facts with the longer context. Both go to the prompt work rather than being hidden by a metric change.
+
 ---
 
 ## Known issues
 
 - The system prompt contains the expected answer of benchmark case `test_003`.
-- Neither model reports conflicting sources or rejects a false premise.
-- Phrases like "the documents do not specify…" are not recognised as declining.
-- The retrieval golden set is still 2 annotated cases; the generation set's expected pages (30 cases) are the better retrieval benchmark.
-- Overlapping chunks from the same page can take two of the three context slots.
-- Embeddings are built without the `search_document:` / `search_query:` prefixes that `nomic-embed-text` expects.
+- The model does not report conflicting sources (q27, q28). With hybrid retrieval it does reject the false premise of q32.
+- Uncited lead-in lines ("Based on the provided documents, here are…") lower the every-paragraph citation count.
+- Phrases like "the documents do not specify…" are not recognised as declining, and a refusal followed by related cited facts (q29 at K = 5) counts as an answer.
+- Overlapping chunks from the same page can take two of the five context slots.
+- An index built before 2026-12-16 has no `index_meta.json` and is used without task prefixes; rebuild it with `python build_index.py`.
 - Pages are chunked independently, so text crossing a page boundary is cut.
 
 ## Next steps
 
-1. Retrieval: embedding task prefixes, de-duplication of overlapping chunks, hybrid keyword + vector search, reranking; measure each against the 2026-12-16 `qwen3.5:4b` run.
-2. Prompt and structured output for `qwen3.5:4b`: report conflicting sources, reject false premises, cite every paragraph.
-3. Separate PR: README, architecture and setup documentation.
+1. Prompt and structured output for `qwen3.5:4b`: no uncited lead-ins, report conflicting sources, keep every fact when the context is longer; measured against the hybrid K = 5 run.
+2. Separate PR: README, architecture and setup documentation, and an MCP server that exposes cited search as a tool.
+3. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.

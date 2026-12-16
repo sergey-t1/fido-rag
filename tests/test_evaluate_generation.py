@@ -63,7 +63,7 @@ def make_verdict(fact_score=1.0, faithfulness=1.0, forbidden=0, errors=()):
 
 def run(cases, generations, results=None, judge_fn=None):
     return evaluate_generation.evaluate_cases(
-        cases, object(), [],
+        cases,
         Mock(return_value=results if results is not None else [make_result()]),
         Mock(side_effect=generations),
         top_k=3,
@@ -84,7 +84,7 @@ class EvaluateCasesTests(unittest.TestCase):
         generate = Mock(return_value=make_generation("A broad geographic area [1]."))
 
         evaluation = evaluate_generation.evaluate_cases(
-            [make_case()], object(), [], search, generate, top_k=3
+            [make_case()], search, generate, top_k=3
         )[0]
 
         generate.assert_called_once_with(make_case()["question"], [make_result()])

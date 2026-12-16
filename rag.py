@@ -2,16 +2,13 @@ from datetime import datetime
 
 from experiment_log import record_experiment
 from generation import generate_answer
-from retrieval import load_index, search
-
-
-TOP_K = 3
+from retrieval import DEFAULT_MODE, TOP_K, load_retriever
 
 
 def main():
-    index, chunks = load_index()
+    retriever = load_retriever()
 
-    print(f"RAG Assistant ready. Loaded {index.ntotal} vectors.")
+    print(f"RAG Assistant ready. Loaded {retriever.vectors.ntotal} vectors, {DEFAULT_MODE} search.")
     print("Enter a question (type 'exit' to quit).")
 
     while True:
@@ -25,7 +22,7 @@ def main():
 
         timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
         try:
-            results = search(question, index, chunks, top_k=TOP_K)
+            results = retriever.search(question, top_k=TOP_K)
         except Exception as error:
             record_experiment(
                 question,

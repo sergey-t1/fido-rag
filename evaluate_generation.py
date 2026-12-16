@@ -55,13 +55,13 @@ def _retrieved_pages(results):
     return [result["chunk"]["metadata"].get("page") for result in results]
 
 
-def evaluate_cases(test_cases, index, chunks, search_fn, generate_fn, top_k, judge_fn=None, progress=None):
+def evaluate_cases(test_cases, search_fn, generate_fn, top_k, judge_fn=None, progress=None):
     """Run retrieval, generation, citation checks and (optionally) the judge per case."""
     evaluations = []
     for position, case in enumerate(test_cases, start=1):
         if progress:
             progress(position, len(test_cases), case)
-        results = search_fn(case["question"], index, chunks, top_k=top_k)
+        results = search_fn(case["question"], top_k=top_k)
         generation = generate_fn(case["question"], results)
         citations = check_citations(generation.raw_answer, results)
         abstained = citations["abstained"]
@@ -286,6 +286,7 @@ def default_output_path(model, now=None):
 def parse_args(argv=None):
     from generation import GENERATION_MODEL
     from judge import JUDGE_MODEL
+    from retrieval import DEFAULT_MODE, INDEX_DIR, SEARCH_MODES, TOP_K
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--model", default=GENERATION_MODEL, help="Ollama model that generates answers")
@@ -298,6 +299,9 @@ def parse_args(argv=None):
         "--judge-think", choices=("off", "on", "auto"), default="off",
         help="thinking mode of the judge model (default off; thinking tokens count against its reply limit)",
     )
+    parser.add_argument("--retrieval-mode", choices=SEARCH_MODES, default=DEFAULT_MODE, help="search mode")
+    parser.add_argument("--top-k", type=int, default=TOP_K, help="number of chunks given to the model")
+    parser.add_argument("--index-dir", type=Path, default=INDEX_DIR, help="index directory")
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM judge")
     parser.add_argument("--cases", help="comma-separated case ids to run, e.g. q01,q03")
     parser.add_argument("--output", type=Path, help="where to write the JSON record")
@@ -337,14 +341,13 @@ def main(argv=None):
     from generation import GENERATION_OPTIONS, generate_answer
     from judge import JUDGE_OPTIONS, judge_case
     from ollama_api import model_capabilities, think_value
-    from rag import TOP_K
-    from retrieval import EMBEDDING_MODEL, load_index, search
+    from retrieval import EMBEDDING_MODEL, load_retriever
 
     ensure_models_available(
         [EMBEDDING_MODEL, args.model] + ([] if args.no_judge else [args.judge_model])
     )
     cases = select_cases(load_generation_golden_set(), args.cases)
-    index, chunks = load_index()
+    retriever = load_retriever(args.index_dir)
     think = think_value(args.think, model_capabilities(args.model))
     judge_think = None if args.no_judge else think_value(args.judge_think, model_capabilities(args.judge_model))
 
@@ -377,10 +380,12 @@ def main(argv=None):
         log(f"[{position}/{total}] {case['id']}")
 
     evaluations = evaluate_cases(
-        cases, index=index, chunks=chunks, search_fn=search, generate_fn=generate,
-        top_k=TOP_K, judge_fn=None if args.no_judge else judge_fn, progress=progress,
+        cases,
+        search_fn=lambda question, top_k: retriever.search(question, top_k=top_k, mode=args.retrieval_mode),
+        generate_fn=generate, top_k=args.top_k,
+        judge_fn=None if args.no_judge else judge_fn, progress=progress,
     )
-    print_report(evaluations, top_k=TOP_K)
+    print_report(evaluations, top_k=args.top_k)
 
     config = {
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -390,7 +395,9 @@ def main(argv=None):
         "judge_model": None if args.no_judge else args.judge_model,
         "judge_options": None if args.no_judge else JUDGE_OPTIONS,
         "judge_think": judge_think,
-        "top_k": TOP_K,
+        "top_k": args.top_k,
+        "retrieval_mode": args.retrieval_mode,
+        "index_manifest": retriever.manifest,
         "cases": [case["id"] for case in cases],
     }
     output = args.output or default_output_path(args.model)

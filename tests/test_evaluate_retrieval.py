@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 import io
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -94,23 +95,35 @@ class ScoreCaseTests(unittest.TestCase):
 
 
 class EvaluationHarnessTests(unittest.TestCase):
-    def test_report_includes_chunk_id_token_count_and_full_text(self):
-        evaluation = evaluate_retrieval.score_case(
-            make_case(),
-            [make_result(text="Complete chunk body.", chunk_id="chunk-123", token_count=47)],
+    def test_report_shows_metrics_per_mode_and_k_and_misses_without_chunk_text(self):
+        hit = evaluate_retrieval.score_case(
+            make_case("q1"), [make_result(page=63, text="Secret chunk body.")]
         )
-        metrics = evaluate_retrieval.aggregate_metrics([evaluation])
+        miss = evaluate_retrieval.score_case(make_case("q2"), [make_result(page=70)])
+        by_mode = {"vector": {3: [hit, miss]}, "keyword": {3: [hit, hit]}}
         output = io.StringIO()
 
         with redirect_stdout(output):
-            evaluate_retrieval.print_report([evaluation], metrics, top_k=3)
+            evaluate_retrieval.print_report(by_mode, focus_k=3)
 
         report = output.getvalue()
-        self.assertIn("Rank 1:", report)
-        self.assertIn("score=0.900000", report)
-        self.assertIn("Chunk ID: chunk-123", report)
-        self.assertIn("Token count: 47", report)
-        self.assertIn("Complete chunk body.", report)
+        self.assertIn("2 cases with expected pages", report)
+        self.assertRegex(report, r"vector\s+3\s+50%")
+        self.assertRegex(report, r"keyword\s+3\s+100%")
+        self.assertIn("vector: q2", report)
+        self.assertIn("keyword: none", report)
+        self.assertNotIn("Secret chunk body.", report)
+
+    def test_record_holds_metrics_and_ranked_pages_but_no_chunk_text(self):
+        evaluation = evaluate_retrieval.score_case(
+            make_case("q1"), [make_result(page=63, text="Secret chunk body.", chunk_id="c1")]
+        )
+        record = evaluate_retrieval.build_record({"hybrid": {1: [evaluation]}}, {"ks": [1]})
+
+        hybrid = record["modes"]["hybrid"]
+        self.assertEqual(hybrid["metrics"]["1"]["hit_rate"], 1.0)
+        self.assertEqual(hybrid["cases"][0]["retrieved"][0]["chunk_id"], "c1")
+        self.assertNotIn("Secret chunk body.", json.dumps(record))
 
     def test_unique_source_page_combinations_are_counted(self):
         diagnostics = evaluate_retrieval.retrieval_diagnostics([
@@ -161,23 +174,30 @@ class EvaluationHarnessTests(unittest.TestCase):
         unannotated = make_case(test_id="unannotated", pages=())
         annotated = make_case(test_id="annotated", pages=(63,))
         search = Mock(return_value=[make_result(page=63)])
-        index = object()
-        chunks = []
 
-        evaluations = evaluate_retrieval.evaluate_cases(
-            [unannotated, annotated],
-            index=index,
-            chunks=chunks,
-            search_fn=search,
-            top_k=3,
-        )
+        by_k = evaluate_retrieval.evaluate_cases([unannotated, annotated], search, ks=(3,))
 
-        self.assertFalse(evaluations[0]["annotated"])
-        self.assertEqual(evaluations[0]["retrieved"], [])
-        self.assertTrue(evaluations[1]["annotated"])
-        search.assert_called_once_with(
-            annotated["question"], index, chunks, top_k=3
-        )
+        self.assertFalse(by_k[3][0]["annotated"])
+        self.assertEqual(by_k[3][0]["retrieved"], [])
+        self.assertTrue(by_k[3][1]["annotated"])
+        search.assert_called_once_with(annotated["question"], top_k=3)
+
+    def test_each_case_is_searched_once_at_the_largest_k_and_scored_per_k(self):
+        search = Mock(return_value=[make_result(page=70), make_result(page=71), make_result(page=63)])
+
+        by_k = evaluate_retrieval.evaluate_cases([make_case(pages=(63,))], search, ks=(5, 1, 3))
+
+        search.assert_called_once_with("Question for test", top_k=5)
+        self.assertEqual(sorted(by_k), [1, 3, 5])
+        self.assertFalse(by_k[1][0]["hit"])
+        self.assertTrue(by_k[3][0]["hit"])
+        self.assertAlmostEqual(by_k[3][0]["reciprocal_rank"], 1 / 3)
+
+    def test_repository_golden_set_has_annotated_cases(self):
+        cases = evaluate_retrieval.load_golden_set()
+        annotated = [case for case in cases if case["expected_pages"]]
+
+        self.assertGreaterEqual(len(annotated), 30)
 
     def test_aggregate_metrics_are_averaged_per_question(self):
         first = evaluate_retrieval.score_case(

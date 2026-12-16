@@ -1,20 +1,29 @@
-"""Evaluate retrieval against page-annotated cases in golden_set.json.
+"""Evaluate retrieval alone against the expected pages of the golden set.
 
-Metrics are averaged per annotated question. Hit Rate@K is the fraction of
-questions with at least one relevant retrieved chunk. Precision@K is the
-fraction of retrieved chunks matching both expected source and page. Recall@K
-is the fraction of unique expected pages represented by at least one relevant
-retrieved chunk. MRR@K is the mean reciprocal rank of the first relevant chunk.
-Cases without expected pages are reported as not annotated and excluded from
-all page-based metrics.
+No generation or judge is involved, so a full comparison of search modes takes
+seconds. Each annotated case (an answerable question with expected pages) is
+searched once at the largest K and scored for every requested K:
+
+- Hit Rate@K: share of cases with at least one chunk from an expected page.
+- Recall@K: share of a case's expected pages that appear, averaged per case.
+- MRR@K: mean reciprocal rank of the first chunk from an expected page.
+- Precision@K: share of retrieved chunks that come from an expected page.
+- Unique pages@K: distinct pages among the K chunks (overlapping chunks of one
+  page take more than one slot).
 """
 
+import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
 
 
-GOLDEN_SET_PATH = Path(__file__).resolve().parent / "golden_set.json"
+ROOT = Path(__file__).resolve().parent
+GOLDEN_SET_PATH = ROOT / "generation_golden_set.json"
+RESULTS_DIR = ROOT / "eval_results"
+DEFAULT_KS = (1, 3, 5, 10)
+METRICS = ("hit_rate", "recall", "mrr", "precision", "unique_pages")
 
 
 def load_golden_set(path=GOLDEN_SET_PATH):
@@ -25,20 +34,12 @@ def load_golden_set(path=GOLDEN_SET_PATH):
     if not isinstance(test_cases, list):
         raise ValueError("Golden set must contain a list of test cases.")
 
-    required_fields = {
-        "id",
-        "question",
-        "expected_source",
-        "expected_pages",
-        "evaluation_status",
-    }
+    required_fields = {"id", "question", "expected_source", "expected_pages"}
     for position, test_case in enumerate(test_cases, start=1):
         if not isinstance(test_case, dict) or not required_fields.issubset(test_case):
             raise ValueError(f"Golden set case {position} is missing required fields.")
         if not isinstance(test_case["expected_pages"], list):
-            raise ValueError(
-                f"Golden set case {test_case['id']} expected_pages must be a list."
-            )
+            raise ValueError(f"Golden set case {test_case['id']} expected_pages must be a list.")
     return test_cases
 
 
@@ -59,7 +60,6 @@ def score_case(test_case, results):
 
     expected_source = test_case["expected_source"]
     retrieved = []
-    diagnostics = retrieval_diagnostics(results)
     relevant_chunk_count = 0
     relevant_pages_found = set()
     first_relevant_rank = None
@@ -76,11 +76,8 @@ def score_case(test_case, results):
             "page": page,
             "score": result["score"],
             "chunk_id": chunk.get("id"),
-            "token_count": metadata.get("token_count"),
-            "text": chunk.get("text", ""),
             "relevant": relevant,
         })
-
         if relevant:
             relevant_chunk_count += 1
             relevant_pages_found.add(page)
@@ -91,7 +88,7 @@ def score_case(test_case, results):
         "test_case": test_case,
         "annotated": True,
         "retrieved": retrieved,
-        "retrieval_diagnostics": diagnostics,
+        "retrieval_diagnostics": retrieval_diagnostics(results),
         "relevant_chunk_count": relevant_chunk_count,
         "relevant_pages_found": relevant_pages_found,
         "hit": first_relevant_rank is not None,
@@ -120,16 +117,15 @@ def retrieval_diagnostics(results):
     }
 
 
-def evaluate_cases(test_cases, index, chunks, search_fn, top_k):
-    evaluations = []
+def evaluate_cases(test_cases, search_fn, ks=DEFAULT_KS):
+    """Search each annotated case once at max(ks); return {k: [evaluation per case]}."""
+    ks = sorted(set(ks))
+    by_k = {k: [] for k in ks}
     for test_case in test_cases:
-        if not test_case["expected_pages"]:
-            evaluations.append(score_case(test_case, []))
-            continue
-
-        results = search_fn(test_case["question"], index, chunks, top_k=top_k)
-        evaluations.append(score_case(test_case, results))
-    return evaluations
+        results = search_fn(test_case["question"], top_k=max(ks)) if test_case["expected_pages"] else []
+        for k in ks:
+            by_k[k].append(score_case(test_case, results[:k]))
+    return by_k
 
 
 def aggregate_metrics(evaluations):
@@ -138,10 +134,7 @@ def aggregate_metrics(evaluations):
         return {
             "evaluated_questions": 0,
             "unannotated_questions": len(evaluations),
-            "hit_rate": None,
-            "precision": None,
-            "recall": None,
-            "mrr": None,
+            **{metric: None for metric in METRICS},
         }
 
     count = len(annotated)
@@ -152,86 +145,103 @@ def aggregate_metrics(evaluations):
         "precision": sum(evaluation["precision"] for evaluation in annotated) / count,
         "recall": sum(evaluation["recall"] for evaluation in annotated) / count,
         "mrr": sum(evaluation["reciprocal_rank"] for evaluation in annotated) / count,
+        "unique_pages": sum(
+            evaluation["retrieval_diagnostics"]["unique_source_page_count"] for evaluation in annotated
+        ) / count,
     }
 
 
-def print_report(evaluations, metrics, top_k):
-    for evaluation in evaluations:
-        test_case = evaluation["test_case"]
-        expected_pages = test_case["expected_pages"]
-        print(f"\n{'=' * 72}")
-        print(f"Question ID: {test_case['id']}")
-        print(f"Question: {test_case['question']}")
-        print(f"Expected source: {test_case['expected_source']}")
-        print(f"Expected pages: {', '.join(map(str, expected_pages)) if expected_pages else 'Not annotated'}")
-        print(f"Evaluation status: {test_case['evaluation_status']}")
+def misses(evaluations):
+    """Ids of annotated cases with no chunk from an expected page."""
+    return [e["test_case"]["id"] for e in evaluations if e["annotated"] and not e["hit"]]
 
-        if not evaluation["annotated"]:
-            print("Retrieved: Not run (page annotation required)")
-            print("Relevant result found: Not assessed")
-            print("Reciprocal rank: Not assessed")
-            continue
 
-        diagnostics = evaluation["retrieval_diagnostics"]
-        print(f"Retrieved chunk count: {diagnostics['retrieved_chunk_count']}")
-        print(
-            "Unique source/page combinations: "
-            f"{diagnostics['unique_source_page_count']}"
-        )
-        print(
-            "Identical normalized chunk text found: "
-            f"{'Yes' if diagnostics['has_exact_duplicate_text'] else 'No'}"
-        )
-        print("Retrieved results:")
-        if evaluation["retrieved"]:
-            for item in evaluation["retrieved"]:
-                print(
-                    f"  Rank {item['rank']}: source={item['source']}, "
-                    f"page={item['page']}, score={item['score']:.6f}"
-                )
-                print(f"    Chunk ID: {item['chunk_id'] or 'N/A'}")
-                token_count = item["token_count"]
-                print(f"    Token count: {token_count if token_count is not None else 'N/A'}")
-                print("    Full chunk text:")
-                print(item["text"])
-        else:
-            print("  No chunks retrieved")
-        print(f"Relevant result found: {'Yes' if evaluation['hit'] else 'No'}")
-        print(f"Reciprocal rank: {evaluation['reciprocal_rank']:.6f}")
-
-    print(f"\n{'=' * 72}\nAggregate retrieval metrics (K={top_k})")
+def print_report(by_mode, focus_k=None):
+    """by_mode: {mode: {k: [evaluations]}}."""
+    first = next(iter(by_mode.values()))
+    ks = sorted(first)
+    metrics = aggregate_metrics(first[ks[0]])
     print(
-        "Hit Rate@K: fraction of annotated questions with at least one relevant chunk."
+        f"Retrieval evaluation: {metrics['evaluated_questions']} cases with expected pages "
+        f"({metrics['unannotated_questions']} without, skipped)\n"
     )
-    print("Precision@K: relevant retrieved chunks divided by all retrieved chunks.")
-    print(
-        "Recall@K: unique expected pages retrieved divided by unique expected pages."
-    )
-    print("MRR@K: mean reciprocal rank of the first relevant retrieved chunk.")
-    print("Unannotated cases are excluded from all page-based aggregate metrics.")
-    print(f"Page-annotated questions evaluated: {metrics['evaluated_questions']}")
-    print(f"Unannotated questions skipped: {metrics['unannotated_questions']}")
-
-    for label, key in (
-        ("Hit Rate@K", "hit_rate"),
-        ("Precision@K", "precision"),
-        ("Recall@K", "recall"),
-    ):
-        value = metrics[key]
-        print(f"{label}: {'N/A' if value is None else f'{value:.2%}'}")
-    value = metrics["mrr"]
-    print(f"MRR@K: {'N/A' if value is None else f'{value:.4f}'}")
+    print(f"{'Mode':<8} {'K':>3} {'Hit':>7} {'Recall':>7} {'MRR':>6} {'Prec.':>6} {'Pages':>6}")
+    for mode, by_k in by_mode.items():
+        for k in ks:
+            m = aggregate_metrics(by_k[k])
+            print(
+                f"{mode:<8} {k:>3} {m['hit_rate']:>7.0%} {m['recall']:>7.0%} "
+                f"{m['mrr']:>6.2f} {m['precision']:>6.0%} {m['unique_pages']:>6.1f}"
+            )
+    focus_k = focus_k if focus_k in ks else ks[0]
+    print(f"\nCases with no expected page in the top {focus_k}:")
+    for mode, by_k in by_mode.items():
+        print(f"  {mode}: {', '.join(misses(by_k[focus_k])) or 'none'}")
 
 
-def main():
+def build_record(by_mode, config):
+    """JSON-ready record: metrics per mode and K, ranked pages per case (no chunk text)."""
+    record = {"config": config, "modes": {}}
+    for mode, by_k in by_mode.items():
+        deepest = by_k[max(by_k)]
+        record["modes"][mode] = {
+            "metrics": {str(k): aggregate_metrics(evaluations) for k, evaluations in by_k.items()},
+            "cases": [
+                {
+                    "id": evaluation["test_case"]["id"],
+                    "expected_pages": evaluation["test_case"]["expected_pages"],
+                    "retrieved": evaluation["retrieved"],
+                }
+                for evaluation in deepest
+                if evaluation["annotated"]
+            ],
+        }
+    return record
+
+
+def default_output_path(now=None):
+    now = now or datetime.now(timezone.utc)
+    return RESULTS_DIR / f"retrieval_{now.strftime('%Y%m%dT%H%M%SZ')}.json"
+
+
+def parse_args(argv=None):
+    from retrieval import INDEX_DIR, SEARCH_MODES, TOP_K
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--modes", nargs="+", choices=SEARCH_MODES, default=list(SEARCH_MODES))
+    parser.add_argument("--k", nargs="+", type=int, default=list(DEFAULT_KS), dest="ks")
+    parser.add_argument("--focus-k", type=int, default=TOP_K, help="K for the list of misses")
+    parser.add_argument("--index-dir", type=Path, default=INDEX_DIR)
+    parser.add_argument("--output", type=Path, help="run record path (default: eval_results/)")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     # Import lazily so unit tests do not require FAISS or an Ollama connection.
-    from retrieval import TOP_K, load_index, search
+    from retrieval import load_retriever
 
-    index, chunks = load_index()
+    retriever = load_retriever(args.index_dir)
     test_cases = load_golden_set()
-    evaluations = evaluate_cases(test_cases, index, chunks, search, top_k=TOP_K)
-    metrics = aggregate_metrics(evaluations)
-    print_report(evaluations, metrics, top_k=TOP_K)
+    by_mode = {}
+    for mode in args.modes:
+        by_mode[mode] = evaluate_cases(
+            test_cases,
+            lambda question, top_k, mode=mode: retriever.search(question, top_k=top_k, mode=mode),
+            args.ks,
+        )
+    print_report(by_mode, focus_k=args.focus_k)
+
+    config = {
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "index_dir": str(args.index_dir),
+        "index_manifest": retriever.manifest,
+        "ks": sorted(set(args.ks)),
+    }
+    output = args.output or default_output_path()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(build_record(by_mode, config), indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nRun record written to {output}")
 
 
 if __name__ == "__main__":
