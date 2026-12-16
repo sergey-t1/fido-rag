@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import time
 
 from citation_validation import check_citations
 
@@ -347,14 +348,28 @@ def main(argv=None):
     think = think_value(args.think, model_capabilities(args.model))
     judge_think = None if args.no_judge else think_value(args.judge_think, model_capabilities(args.judge_model))
 
+    def log(message):
+        print(message, file=sys.stderr, flush=True)
+
     def generate(question, results):
-        return generate_answer(question, results, model=args.model, think=think)
+        started = time.monotonic()
+        generation = generate_answer(question, results, model=args.model, think=think)
+        log(
+            f"    generate {time.monotonic() - started:.1f}s "
+            f"(prompt {generation.prompt_tokens}, completion {generation.completion_tokens} tokens, "
+            f"{generation.done_reason})"
+        )
+        return generation
 
     def judge_fn(case, answer, results, abstained):
-        return judge_case(case, answer, results, abstained, model=args.judge_model, think=judge_think)
+        started = time.monotonic()
+        verdict = judge_case(case, answer, results, abstained, model=args.judge_model, think=judge_think)
+        errors = f", {len(verdict['errors'])} error(s)" if verdict["errors"] else ""
+        log(f"    judge {time.monotonic() - started:.1f}s{errors}")
+        return verdict
 
     def progress(position, total, case):
-        print(f"[{position}/{total}] {case['id']}", file=sys.stderr, flush=True)
+        log(f"[{position}/{total}] {case['id']}")
 
     evaluations = evaluate_cases(
         cases, index=index, chunks=chunks, search_fn=search, generate_fn=generate,

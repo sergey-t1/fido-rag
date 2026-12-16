@@ -57,6 +57,7 @@ class GenerationRequestTests(unittest.TestCase):
         self.assertEqual(options["temperature"], 0)
         self.assertIsInstance(options["seed"], int)
         self.assertIsInstance(options["num_ctx"], int)
+        self.assertGreater(options["num_predict"], 0)
 
     def test_request_sends_model_and_prompt_messages_without_streaming(self):
         post = FakePost(OLLAMA_PAYLOAD)

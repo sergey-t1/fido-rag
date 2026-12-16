@@ -194,7 +194,7 @@ class ReportTests(unittest.TestCase):
         )
         text = report(run([make_case()], [generation]))
 
-        self.assertIn("Model: qwen2.5:3b (num_ctx=8192, seed=42, temperature=0)", text)
+        self.assertIn("Model: qwen2.5:3b (num_ctx=8192, num_predict=768, seed=42, temperature=0)", text)
         self.assertIn("Raw model output (before citation rendering):\nA broad geographic area [1].", text)
         self.assertIn("Tokens: prompt=8192, completion=12, done_reason=stop", text)
         self.assertIn("Latency: 1234 ms", text)

@@ -21,6 +21,8 @@ GENERATION_OPTIONS = {
     "seed": 42,
     # A 3-chunk prompt is about 2k tokens; leave headroom for a larger TOP_K.
     "num_ctx": 8192,
+    # Answers are a few paragraphs; the cap stops a looping model from filling the window.
+    "num_predict": 768,
 }
 
 

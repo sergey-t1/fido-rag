@@ -23,7 +23,8 @@ from ollama_api import OLLAMA_CHAT_URL, REQUEST_TIMEOUT_SECONDS, strip_thinking
 
 # Larger than the generation models it grades and from a different model family.
 JUDGE_MODEL = "gemma4:12b"
-JUDGE_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192}
+# num_predict bounds a judge reply; a reply cut at the limit is reported as a judge error.
+JUDGE_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 1536}
 
 FACT_SCORES = {"present": 1.0, "partial": 0.5, "absent": 0.0, "contradicted": 0.0}
 CLAIM_SCORES = {"yes": 1.0, "partial": 0.5, "no": 0.0}
@@ -131,7 +132,10 @@ def _call(system_prompt, user_prompt, schema, model, post, think=None):
         body["think"] = think
     response = post(OLLAMA_CHAT_URL, json=body, timeout=REQUEST_TIMEOUT_SECONDS)
     response.raise_for_status()
-    content = strip_thinking(response.json()["message"]["content"])
+    payload = response.json()
+    if payload.get("done_reason") == "length":
+        raise JudgeError(f"judge reply was cut at num_predict={JUDGE_OPTIONS['num_predict']} tokens")
+    content = strip_thinking(payload["message"]["content"])
     try:
         return json.loads(content)
     except json.JSONDecodeError as error:

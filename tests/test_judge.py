@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import Mock
 
 import judge
 
@@ -180,6 +181,23 @@ class JudgeErrorTests(unittest.TestCase):
         self.assertIsNone(verdict["fact_score"])
         self.assertIn("expected 1..2", verdict["errors"][0])
         self.assertEqual(verdict["faithfulness"], 0.5)
+
+    def test_reply_cut_at_token_limit_is_recorded_as_error(self):
+        class CutResponse(FakeResponse):
+            def json(self):
+                return {"message": {"content": '{"facts": ['}, "done_reason": "length"}
+
+        post = Mock(side_effect=[CutResponse(""), FakeResponse(_dumps(CLAIMS_REPLY))])
+        verdict = judge.judge_case(make_case(), "Answer.", make_results(), abstained=False, post=post)
+
+        self.assertIn("cut at num_predict", verdict["errors"][0])
+        self.assertEqual(verdict["faithfulness"], 0.5)
+
+    def test_requests_cap_reply_length(self):
+        post = FakePost(FACTS_REPLY, CLAIMS_REPLY)
+        judge.judge_case(make_case(), "A.", make_results(), abstained=False, post=post)
+
+        self.assertGreater(post.calls[0]["options"]["num_predict"], 0)
 
     def test_invalid_json_is_recorded_as_error(self):
         verdict = judge.judge_case(
