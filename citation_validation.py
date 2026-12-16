@@ -47,6 +47,10 @@ def _references(text):
     ]
 
 
+def _is_reference_only(paragraph):
+    return bool(_references(paragraph)) and not _REFERENCE_RUN.sub("", paragraph).strip()
+
+
 def _is_valid(reference, results):
     if not 1 <= reference <= len(results):
         return False
@@ -66,7 +70,8 @@ def _unique(items):
 def check_citations(raw_answer, results):
     """Check the chunk references the model wrote in its raw answer.
 
-    A paragraph counts as cited when it contains at least one valid reference.
+    A paragraph counts as cited when it contains at least one valid reference, or
+    when a line holding only references follows it before any other citation.
     Paragraphs that only decline to answer need no reference. The check passes
     when every other paragraph is cited and no reference is out of range.
     """
@@ -75,14 +80,25 @@ def check_citations(raw_answer, results):
     valid = [ref for ref in all_references if _is_valid(ref, results)]
     invalid = _unique(ref for ref in all_references if not _is_valid(ref, results))
 
-    factual = [
-        paragraph for paragraph in paragraphs
-        if not (is_abstention(paragraph) and not _references(paragraph))
-    ]
-    cited = [
-        paragraph for paragraph in factual
-        if any(_is_valid(ref, results) for ref in _references(paragraph))
-    ]
+    factual, cited = [], []
+    uncited_run = []  # factual paragraphs since the last one that carried a valid reference
+    for paragraph in paragraphs:
+        has_valid = any(_is_valid(ref, results) for ref in _references(paragraph))
+        if _is_reference_only(paragraph):
+            # A line holding only references (e.g. "[1] [2]" after a list) cites the
+            # paragraphs written since the previous citation.
+            if has_valid:
+                cited.extend(uncited_run)
+                uncited_run = []
+            continue
+        if is_abstention(paragraph) and not _references(paragraph):
+            continue
+        factual.append(paragraph)
+        if has_valid:
+            cited.append(paragraph)
+            uncited_run = []
+        else:
+            uncited_run.append(paragraph)
 
     abstained = bool(paragraphs) and not factual
     required = bool(factual)

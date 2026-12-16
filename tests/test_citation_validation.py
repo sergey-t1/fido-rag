@@ -66,6 +66,26 @@ class CheckCitationsTests(unittest.TestCase):
         self.assertEqual(result["invalid_references"], [9])
         self.assertTrue(result["model_cited"])
 
+    def test_reference_only_line_cites_the_paragraphs_above_it(self):
+        answer = "Intro sentence.\n\n- Zone is a country\n- Net is an area\n\n[1] [2]"
+        result = check_citations(answer, BOOK_63_69)
+
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual((result["cited_paragraphs"], result["factual_paragraphs"]), (2, 2))
+
+    def test_reference_only_line_does_not_reach_past_an_earlier_citation(self):
+        answer = "First [1].\n\nSecond.\n\nThird.\n\n[2]"
+        result = check_citations(answer, BOOK_63_69)
+
+        self.assertEqual((result["cited_paragraphs"], result["factual_paragraphs"]), (3, 3))
+
+    def test_uncited_paragraph_after_reference_only_line_still_fails(self):
+        answer = "First.\n\n[1]\n\nSecond."
+        result = check_citations(answer, BOOK_63_69)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual((result["cited_paragraphs"], result["factual_paragraphs"]), (1, 2))
+
     def test_full_abstention_needs_no_citation(self):
         result = check_citations(ABSTENTION, BOOK_63_69)
 

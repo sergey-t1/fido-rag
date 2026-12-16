@@ -17,7 +17,7 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → FAISS cosine search (top 3) → `qwen2.5:3b` answer with chunk references → citations rendered by the application. Fully local via Ollama |
-| Tests | 101 unit tests, green in GitHub Actions |
+| Tests | 104 unit tests, green in GitHub Actions |
 | Works | Retrieval finds the right pages for the annotated cases; the unanswerable case is declined |
 | Main problem | Answers can contradict the retrieved text, and the evaluation cannot yet detect it |
 | In progress | PR #3 *Generation reliability*: make generation measurable, then improve it |
@@ -159,7 +159,12 @@ Related documents:
 ### 17. Judge output shape enforced by the schema (2026-12-16)
 - **Problem:** For a case with no forbidden statements, the judge still returned a forbidden item with id 1; the run recorded an error for an item that did not exist.
 - **Decision:** Build the fact-check JSON schema per case: each array has exactly as many items as were asked, and ids are limited to 1..n, so constrained decoding cannot invent or skip items. If nothing was asked, any returned items are ignored.
-- **Result:** *Pending* the next local run.
+- **Result:** Both full 33-case runs finished; the judge returned an error for only one case (decision 18).
+
+### 18. Metric fixes found by the first full runs (2026-12-16)
+- **Problem:** Reading the first full runs showed two measurement errors. When a model put its references on a line of their own after a list (`[1]`), the list above it counted as uncited. And one judge reply (q09) was cut at the 1536-token limit because its reasons were long.
+- **Decision:** A line that holds only references now cites the paragraphs written since the previous citation. Judge reasons are asked to be one short sentence, and the judge's reply limit is 2048 tokens.
+- **Result:** Re-scoring both runs: answers with every paragraph cited went from 6 to 8 of 28 for `qwen2.5:3b` and from 16 to 18 of 28 for `qwen3.5:4b`.
 
 ---
 

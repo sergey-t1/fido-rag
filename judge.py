@@ -24,7 +24,7 @@ from ollama_api import OLLAMA_CHAT_URL, REQUEST_TIMEOUT_SECONDS, strip_thinking
 # Larger than the generation models it grades and from a different model family.
 JUDGE_MODEL = "gemma4:12b"
 # num_predict bounds a judge reply; a reply cut at the limit is reported as a judge error.
-JUDGE_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 1536}
+JUDGE_OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
 
 FACT_SCORES = {"present": 1.0, "partial": 0.5, "absent": 0.0, "contradicted": 0.0}
 CLAIM_SCORES = {"yes": 1.0, "partial": 0.5, "no": 0.0}
@@ -82,7 +82,7 @@ FAITHFULNESS_SCHEMA = {
 
 FACT_SYSTEM_PROMPT = """You grade an answer against numbered reference facts.
 
-For each reference fact, give a short reason and then one verdict:
+For each reference fact, give a reason of one short sentence and then one verdict:
 - present: the answer states the fact; wording may differ.
 - partial: the answer states only part of the fact, or states it vaguely.
 - absent: the answer does not state the fact.
