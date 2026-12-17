@@ -1,7 +1,7 @@
 # Runtime dependencies. Ollama (embeddings and generation) runs as a separate local service.
 faiss-cpu>=1.8
 langchain-text-splitters>=0.2
-mcp>=1.2
+mcp>=2,<3
 numpy>=1.26
 pypdf>=4.0
 requests>=2.31
