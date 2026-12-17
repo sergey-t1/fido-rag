@@ -23,6 +23,7 @@ from retrieval import DEFAULT_MODE, TOP_K, load_retriever
 
 
 SERVER_NAME = "fido-rag"
+SERVER_VERSION = "1.0.0"
 MAX_TOP_K = 10
 INSTRUCTIONS = (
     "Search and answer questions over the indexed technical documentation. "
@@ -39,7 +40,7 @@ def _clean_question(text):
     return text
 
 
-def search_documentation(retriever, query, top_k=TOP_K, mode=DEFAULT_MODE):
+def search_passages(retriever, query, top_k=TOP_K, mode=DEFAULT_MODE):
     """Return the best chunks for `query`, best first, with their source and page."""
     query = _clean_question(query)
     top_k = max(1, min(int(top_k), MAX_TOP_K))
@@ -56,7 +57,7 @@ def search_documentation(retriever, query, top_k=TOP_K, mode=DEFAULT_MODE):
     ]
 
 
-def answer_question(retriever, question, generate=generate_answer, log=None):
+def grounded_answer(retriever, question, generate=generate_answer, log=None):
     """Answer from the documents; returns the answer, the cited pages and the check status."""
     question = _clean_question(question)
     kwargs = {"generate": generate} if log is None else {"generate": generate, "log": log}
@@ -72,23 +73,23 @@ def answer_question(retriever, question, generate=generate_answer, log=None):
 
 
 def build_server(retriever):
-    """Register the tools on a FastMCP server bound to `retriever`."""
-    from mcp.server.fastmcp import FastMCP
+    """Register the tools on an MCP server (MCP Python SDK 2.x) bound to `retriever`."""
+    from mcp.server.mcpserver import MCPServer
 
-    server = FastMCP(SERVER_NAME, instructions=INSTRUCTIONS)
+    server = MCPServer(SERVER_NAME, version=SERVER_VERSION, instructions=INSTRUCTIONS)
 
-    @server.tool(name="search_documentation")
-    def search_tool(query: str, top_k: int = TOP_K) -> list[dict]:
+    @server.tool()
+    def search_documentation(query: str, top_k: int = TOP_K) -> list[dict]:
         """Find passages in the documentation. Returns up to top_k (1-10) chunks with source file,
         page number, relevance score and text, best match first."""
-        return search_documentation(retriever, query, top_k)
+        return search_passages(retriever, query, top_k)
 
-    @server.tool(name="answer_question")
-    def answer_tool(question: str) -> dict:
+    @server.tool()
+    def answer_question(question: str) -> dict:
         """Answer a question using only the documentation. Returns the answer with page citations,
         whether the assistant declined (documents do not cover the question), the citation check
         status and the cited pages."""
-        return answer_question(retriever, question)
+        return grounded_answer(retriever, question)
 
     return server
 
@@ -97,7 +98,7 @@ def main():
     # MCP clients start servers from their own working directory; the index and logs
     # are relative to the repository.
     os.chdir(Path(__file__).resolve().parent)
-    build_server(load_retriever()).run()
+    build_server(load_retriever()).run(transport="stdio")
 
 
 if __name__ == "__main__":
