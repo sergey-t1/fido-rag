@@ -45,5 +45,41 @@ class StripThinkingTests(unittest.TestCase):
         self.assertEqual(strip_thinking(None), "")
 
 
+class PostWithRetryTests(unittest.TestCase):
+    def test_a_timeout_is_retried_once(self):
+        import requests
+        from unittest.mock import Mock
+
+        from ollama_api import post_with_retry
+
+        post = Mock(side_effect=[requests.exceptions.ReadTimeout("slow"), "ok"])
+
+        self.assertEqual(post_with_retry(post, "url", json={}), "ok")
+        self.assertEqual(post.call_count, 2)
+
+    def test_a_second_timeout_is_raised(self):
+        import requests
+        from unittest.mock import Mock
+
+        from ollama_api import post_with_retry
+
+        post = Mock(side_effect=requests.exceptions.ConnectionError("down"))
+
+        with self.assertRaises(requests.exceptions.ConnectionError):
+            post_with_retry(post, "url", json={})
+        self.assertEqual(post.call_count, 2)
+
+    def test_other_errors_are_not_retried(self):
+        from unittest.mock import Mock
+
+        from ollama_api import post_with_retry
+
+        post = Mock(side_effect=ValueError("bad"))
+
+        with self.assertRaises(ValueError):
+            post_with_retry(post, "url", json={})
+        self.assertEqual(post.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

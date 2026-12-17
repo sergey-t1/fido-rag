@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from citation_validation import render_evidence_references
 from generation_context import build_messages
-from ollama_api import OLLAMA_CHAT_URL, REQUEST_TIMEOUT_SECONDS, strip_thinking
+from ollama_api import OLLAMA_CHAT_URL, post_with_retry, strip_thinking
 from structured_answer import (
     STRUCTURED_SYSTEM_PROMPT,
     STRUCTURED_USER_INSTRUCTION,
@@ -97,7 +97,7 @@ def generate_answer(question, results, post=None, model=GENERATION_MODEL, think=
         body["format"] = answer_schema(len(results))
     if think is not None:
         body["think"] = think
-    response = post(OLLAMA_CHAT_URL, json=body, timeout=REQUEST_TIMEOUT_SECONDS)
+    response = post_with_retry(post, OLLAMA_CHAT_URL, json=body)
     response.raise_for_status()
     payload = response.json()
 

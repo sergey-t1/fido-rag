@@ -17,7 +17,7 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
-| Tests | 153 unit tests, green in GitHub Actions |
+| Tests | 156 unit tests, green in GitHub Actions |
 | Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
 | Main problem | The answer side: lead-in lines without citations, no report of conflicting sources, some facts dropped when the context is longer |
 | In progress | Structured answers (branch `feature/structured-answers`); PRs #3 and #4 merged |
@@ -221,7 +221,12 @@ Related documents:
   - Add a `json` answer format: Ollama's constrained decoding fills a JSON schema with `answerable`, `paragraphs` (each with chunk numbers, at least one, only existing ones) and `conflicts` (at least two chunk numbers). The application renders it as text with `[n]` references, so citation checks, page rendering and the judge stay unchanged. Invalid output is recorded as a format error, never passed off as an answer.
   - `num_predict` raised from 768 to 1024 for the longer JSON; no text answer reached 768 in decision 21.
   - The default stays `text` until a judged run compares the two formats with hybrid K = 5.
-- **Result:** *Pending:* judged runs of `text` (prompt without the leak) and `json`.
+- **Result so far** (text format without the leak, hybrid K = 5, vs the decision 21 run with the leak):
+  - q03, the case the leak answered, still scores 1.0: the model reads the mapping from the retrieved page.
+  - Fact score 82.7% vs 83.8%, multi-page 59% vs 70%; faithfulness on the 27 cases judged in both runs 93% vs 97%.
+  - Changing one prompt line changed the answers in 10 of 33 cases in both directions. Greedy decoding is repeatable for a fixed prompt but sensitive to any edit, so with 30 questions a difference of a few points is noise.
+  - Three faithfulness checks timed out because the machine was busy (median generation 14 s instead of 10 s, up to 94 s). Calls to Ollama are now retried once on a timeout or dropped connection; they are deterministic, so a retry cannot change a result.
+  - *Pending:* the `json` run.
 
 ---
 
