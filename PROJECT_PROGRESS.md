@@ -253,6 +253,14 @@ Related documents:
   - `storage/` is ignored as a whole, so `index_meta.json` is not committed by accident.
 - **Result:** 160 unit tests; the MCP tools return the same answers, citation status and pages as the CLI.
 
+### 24. Serve the configuration that was measured (2026-12-17)
+- **Problem:** Checked from MCP Inspector, `answer_question` returned an empty answer reported as a success (`abstained: false`, `citation_status: not_required`). Every benchmark run had passed `--think off`, but `rag.py` and the MCP server left the think field out. Ollama then turns thinking on for `qwen3.5:4b`, the model spent the whole 1024-token budget reasoning and returned no answer text. The served pipeline was not the one the numbers describe. A second, smaller issue: the MCP SDK had moved to 2.x (`FastMCP` → `MCPServer`), and the unpinned dependency broke the import.
+- **Decision:**
+  - `generation.serving_generate()` binds the model and `DEFAULT_THINK = "off"` (sent only to models that report thinking); the CLI and the MCP server both use it.
+  - An empty answer is an error (`EmptyAnswerError`, traced with `done_reason` and token count), never an answer.
+  - The MCP server uses SDK 2.x, pinned `mcp>=2,<3`; a test builds it on the installed SDK in CI.
+- **Result:** 165 unit tests. Lesson: an evaluation covers only the configuration it ran; serving code must share it, and a test now pins that.
+
 ---
 
 ## Known issues
@@ -266,5 +274,5 @@ Related documents:
 
 ## Next steps
 
-1. Check the MCP server from Claude Desktop or another MCP client.
+1. Re-check `answer_question` from MCP Inspector after the think fix (`search_documentation` already works there).
 2. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.
