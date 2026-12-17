@@ -19,10 +19,10 @@ Related documents:
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
 | Tests | 160 unit tests, green in GitHub Actions |
-| Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
+| Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 83% fact score and 93% faithfulness and cites sources in every answer (JSON mode: every paragraph cited, 98% faithfulness, 76% fact score). Usable from the terminal and from AI agents over MCP; every question traced |
 | Main problem | A 4B model does not notice conflicting sources; JSON answers are fully cited but less complete |
-| In progress | PR #6 *Packaging*; PRs #3–#5 merged |
-| Next step | Check the MCP server in a real client; final review of the repository |
+| In progress | Nothing open: PRs #3–#6 merged |
+| Next step | Optional: a larger generation model for conflict detection, reranking if retrieval misses return |
 
 ---
 
