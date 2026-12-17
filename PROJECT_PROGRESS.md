@@ -4,8 +4,9 @@ A short, human-readable record of how this project was built and why. Each entry
 
 Related documents:
 - [docs/AUDIT.md](docs/AUDIT.md): audit of the generation work before remediation.
-- [RAG_EXPERIMENT_LOG.md](RAG_EXPERIMENT_LOG.md): raw, append-only log of interactive queries.
-- [generation_golden_set.json](generation_golden_set.json): the 33 evaluation cases, used for both retrieval and generation. [golden_set.json](golden_set.json) is the early 3-case set, no longer used by the code.
+- [README.md](README.md): what the project is, results, how to run it.
+- `logs/queries.jsonl` (local, gitignored): one trace per interactive question (decision 23).
+- [generation_golden_set.json](generation_golden_set.json): the 33 evaluation cases, used for both retrieval and generation.
 
 **How this file is maintained:** every change that is an engineering decision adds or updates an entry here in the same commit. Results are written only after they were measured; until then the entry says *pending*.
 
@@ -17,11 +18,11 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
-| Tests | 156 unit tests, green in GitHub Actions |
+| Tests | 160 unit tests, green in GitHub Actions |
 | Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
 | Main problem | A 4B model does not notice conflicting sources; JSON answers are fully cited but less complete |
-| In progress | PR #5 *Structured answers* ready to merge |
-| Next step | Packaging: README, architecture and setup docs, MCP server for cited search |
+| In progress | PR #6 *Packaging*; PRs #3–#5 merged |
+| Next step | Check the MCP server in a real client; final review of the repository |
 
 ---
 
@@ -243,6 +244,15 @@ Related documents:
 - **Revision:** the JSON prompt asked for paragraphs of two to four sentences with conditions and examples, and to keep `answerable` true when the chunks contradict the question. Fact score 73% → 76%; citations 29/29, faithfulness 98% unchanged; q32 still declined.
 - **Decision:** below the 80% stop rule set before the run, so `text` stays the default and `json` stays an option (`--answer-format json`). The trade-off is documented: JSON guarantees a source on every paragraph and the cleanest refusals; text gives more complete answers. For a reader who must verify every statement, JSON is the better choice; for completeness, text.
 
+### 23. Packaging: README, query traces and an MCP server (2026-12-17)
+- **Problem:** The repository had no README. The query journal (`RAG_EXPERIMENT_LOG.md`) was a tracked Markdown file that copied retrieved book text into git, and its 3-case golden set was superseded by the 33-case one. The assistant could only be used from a terminal.
+- **Decision:**
+  - README with results, architecture, quick start, key decisions and limitations.
+  - The journal and its files are retired. `rag.py` now writes one JSON line per question to `logs/queries.jsonl` (gitignored): retrieved chunk ids, pages and scores, tokens, latency, citation status, answer; no document text.
+  - `mcp_server.py` exposes `search_documentation` and `answer_question` over MCP (stdio), so agents can use cited search locally. Tool logic is plain functions with unit tests; the MCP SDK only registers them.
+  - `storage/` is ignored as a whole, so `index_meta.json` is not committed by accident.
+- **Result:** 160 unit tests; the MCP tools return the same answers, citation status and pages as the CLI.
+
 ---
 
 ## Known issues
@@ -256,5 +266,5 @@ Related documents:
 
 ## Next steps
 
-1. Separate PR: README, architecture and setup documentation, and an MCP server that exposes cited search as a tool.
+1. Check the MCP server from Claude Desktop or another MCP client.
 2. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.
