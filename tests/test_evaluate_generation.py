@@ -144,6 +144,18 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["judged"], 0)
         self.assertIsNone(summary["fact_score"])
 
+    def test_summary_counts_invalid_structured_answers(self):
+        evaluations = run(
+            [make_case(case_id="q01"), make_case(case_id="q02")],
+            [make_generation("A broad geographic area [1]."), make_generation("{", format_error="not valid JSON")],
+        )
+
+        summary = evaluate_generation.summarize(evaluations)
+        record = evaluate_generation.build_record(evaluations, {})
+
+        self.assertEqual(summary["format_errors"], 1)
+        self.assertEqual(record["cases"][1]["format_error"], "not valid JSON")
+
     def test_summary_averages_judge_scores_and_ignores_missing_ones(self):
         verdicts = [
             make_verdict(fact_score=1.0, faithfulness=0.5, forbidden=1),
@@ -194,7 +206,8 @@ class ReportTests(unittest.TestCase):
         )
         text = report(run([make_case()], [generation]))
 
-        self.assertIn("Model: qwen2.5:3b (num_ctx=8192, num_predict=768, seed=42, temperature=0)", text)
+        options = ", ".join(f"{key}={value}" for key, value in sorted(GENERATION_OPTIONS.items()))
+        self.assertIn(f"Model: qwen2.5:3b ({options})", text)
         self.assertIn("Raw model output (before citation rendering):\nA broad geographic area [1].", text)
         self.assertIn("Tokens: prompt=8192, completion=12, done_reason=stop", text)
         self.assertIn("Latency: 1234 ms", text)

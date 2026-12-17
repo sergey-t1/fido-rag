@@ -5,6 +5,9 @@ the code that post-processes model output. They deliberately do not assert promp
 wording: wording is tuned against the generation Golden Set, not unit tests.
 """
 
+import json
+from pathlib import Path
+import re
 import unittest
 
 from citation_validation import check_citations, is_abstention, render_evidence_references
@@ -83,6 +86,36 @@ class PromptOutputContractTests(unittest.TestCase):
         for example in ("Zone 1, Net 125", "1:125/111", "1:101/318"):
             with self.subTest(example=example):
                 self.assertNotIn(example, SYSTEM_PROMPT)
+
+
+
+GENERIC_WORDS = {"ALL", "NOT", "DAY", "TIME", "EVENT", "BBS", "INI", "CRC", "ASCII"}
+
+
+def golden_set_terms():
+    """Upper-case technical terms used in the golden set's expected and forbidden facts."""
+    path = Path(__file__).resolve().parent.parent / "generation_golden_set.json"
+    cases = json.loads(path.read_text(encoding="utf-8"))["test_cases"]
+    terms = set()
+    for case in cases:
+        for fact in case["expected_facts"] + case.get("must_not_claim", []):
+            terms |= set(re.findall(r"\b[A-Z][A-Z0-9.\-]{2,}\b", fact))
+    return terms - GENERIC_WORDS
+
+
+class BenchmarkIndependenceTests(unittest.TestCase):
+    def test_system_prompts_name_no_term_from_the_golden_set(self):
+        # A prompt that mentions benchmark answers scores well on the benchmark only.
+        for name, prompt in prompts().items():
+            for term in golden_set_terms():
+                with self.subTest(prompt=name, term=term):
+                    self.assertIsNone(re.search(rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])", prompt))
+
+
+def prompts():
+    from structured_answer import STRUCTURED_SYSTEM_PROMPT
+
+    return {"text": SYSTEM_PROMPT, "json": STRUCTURED_SYSTEM_PROMPT}
 
 
 if __name__ == "__main__":

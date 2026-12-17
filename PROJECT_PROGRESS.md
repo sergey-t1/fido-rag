@@ -17,11 +17,11 @@ Related documents:
 |---|---|
 | Goal | A RAG assistant over FidoNet documentation that answers only from the documents, cites its sources, and declines when the documents do not cover the question |
 | Pipeline | PDF → page-aware chunks → `nomic-embed-text` embeddings → hybrid search: FAISS cosine + BM25 keyword, fused by reciprocal rank (top 5) → `qwen3.5:4b` answer with chunk references → citations rendered by the application. Evaluated by a `gemma4:12b` judge. Fully local via Ollama |
-| Tests | 136 unit tests, green in GitHub Actions |
+| Tests | 156 unit tests, green in GitHub Actions |
 | Works | Hybrid search finds an expected page for all 30 answerable questions; `qwen3.5:4b` reaches 84% fact score and 96% faithfulness and cites sources in every answer |
-| Main problem | The answer side: lead-in lines without citations, no report of conflicting sources, some facts dropped when the context is longer |
-| In progress | PR #4 *Retrieval quality* ready to merge; PR #3 merged |
-| Next step | Prompt and structured output: no uncited lead-ins, report conflicts, keep all facts |
+| Main problem | A 4B model does not notice conflicting sources; JSON answers are fully cited but less complete |
+| In progress | PR #5 *Structured answers* ready to merge |
+| Next step | Packaging: README, architecture and setup docs, MCP server for cited search |
 
 ---
 
@@ -214,11 +214,39 @@ Related documents:
   - Costs: about 900 more prompt tokens and 40% longer generation.
   - Fewer answers cite every paragraph (14/30 vs 18/28), mostly because of uncited lead-in lines; three answers lost facts with the longer context. Both go to the prompt work rather than being hidden by a metric change.
 
+### 22. Structured answers: traceability against completeness (2026-12-17)
+- **Problem:** After decision 21 the remaining errors are on the answer side: uncited lead-in lines, conflicting sources never reported (q27, q28), refusals followed by cited facts that count as answers (q29), and facts dropped with the longer context. The text prompt already asks for all of this; a 4B model does not follow it reliably. The prompt also still named the HOST/ZONE mapping, the expected answer of q03 (audit finding).
+- **Decision:**
+  - Remove the benchmark answer from the prompt; a contract test now fails if any system prompt names a technical term from the golden set.
+  - Add a `json` answer format: Ollama's constrained decoding fills a JSON schema with `answerable`, `paragraphs` (each with chunk numbers, at least one, only existing ones) and `conflicts` (at least two chunk numbers). The application renders it as text with `[n]` references, so citation checks, page rendering and the judge stay unchanged. Invalid output is recorded as a format error, never passed off as an answer.
+  - `num_predict` raised from 768 to 1024 for the longer JSON; no text answer reached 768 in decision 21.
+  - The default stays `text` until a judged run compares the two formats with hybrid K = 5.
+- **Result so far** (text format without the leak, hybrid K = 5, vs the decision 21 run with the leak):
+  - q03, the case the leak answered, still scores 1.0: the model reads the mapping from the retrieved page.
+  - Fact score 82.7% vs 83.8%, multi-page 59% vs 70%; faithfulness on the 27 cases judged in both runs 93% vs 97%.
+  - Changing one prompt line changed the answers in 10 of 33 cases in both directions. Greedy decoding is repeatable for a fixed prompt but sensitive to any edit, so with 30 questions a difference of a few points is noise.
+  - Three faithfulness checks timed out because the machine was busy (median generation 14 s instead of 10 s, up to 94 s). Calls to Ollama are now retried once on a timeout or dropped connection; they are deterministic, so a retry cannot change a result.
+- **Result, `json` format** (same retrieval, same model):
+
+  | | Text | JSON |
+  |---|---|---|
+  | Answers with every paragraph cited | 16/30 | **29/29** |
+  | Faithfulness | 93% | **98%** |
+  | Abstention matched | 31/33 | **32/33** |
+  | Fact score | **83%** | 73% |
+  | Invalid structured output | – | 0 |
+  | Median generation time | 14 s (busy machine) | 9.6 s |
+
+  - The schema does what the prompt could not: every paragraph is cited, there are no uncited lead-ins, and q29 is declined cleanly instead of a refusal followed by cited facts.
+  - The cost is completeness: answers became terse sentences (q09, q13, q15 dropped from 1.0 to 0.5), and q32 was declined as unanswerable instead of correcting its false premise.
+  - The `conflicts` field was never used: the 4B model does not notice that q27 and q28 have conflicting figures, with or without a place to report them.
+- **Revision:** the JSON prompt asked for paragraphs of two to four sentences with conditions and examples, and to keep `answerable` true when the chunks contradict the question. Fact score 73% → 76%; citations 29/29, faithfulness 98% unchanged; q32 still declined.
+- **Decision:** below the 80% stop rule set before the run, so `text` stays the default and `json` stays an option (`--answer-format json`). The trade-off is documented: JSON guarantees a source on every paragraph and the cleanest refusals; text gives more complete answers. For a reader who must verify every statement, JSON is the better choice; for completeness, text.
+
 ---
 
 ## Known issues
 
-- The system prompt contains the expected answer of benchmark case `test_003`.
 - The model does not report conflicting sources (q27, q28). With hybrid retrieval it does reject the false premise of q32.
 - Uncited lead-in lines ("Based on the provided documents, here are…") lower the every-paragraph citation count.
 - Phrases like "the documents do not specify…" are not recognised as declining, and a refusal followed by related cited facts (q29 at K = 5) counts as an answer.
@@ -228,6 +256,5 @@ Related documents:
 
 ## Next steps
 
-1. Prompt and structured output for `qwen3.5:4b`: no uncited lead-ins, report conflicting sources, keep every fact when the context is longer; measured against the hybrid K = 5 run.
-2. Separate PR: README, architecture and setup documentation, and an MCP server that exposes cited search as a tool.
-3. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.
+1. Separate PR: README, architecture and setup documentation, and an MCP server that exposes cited search as a tool.
+2. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.

@@ -18,7 +18,7 @@ comparing runs, not ground truth.
 import json
 
 from generation_context import build_context
-from ollama_api import OLLAMA_CHAT_URL, REQUEST_TIMEOUT_SECONDS, strip_thinking
+from ollama_api import OLLAMA_CHAT_URL, post_with_retry, strip_thinking
 
 
 # Larger than the generation models it grades and from a different model family.
@@ -132,7 +132,7 @@ def _call(system_prompt, user_prompt, schema, model, post, think=None, usage=Non
     }
     if think is not None:
         body["think"] = think
-    response = post(OLLAMA_CHAT_URL, json=body, timeout=REQUEST_TIMEOUT_SECONDS)
+    response = post_with_retry(post, OLLAMA_CHAT_URL, json=body)
     response.raise_for_status()
     payload = response.json()
     if usage is not None:

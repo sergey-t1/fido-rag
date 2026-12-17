@@ -22,9 +22,7 @@ Rules:
 4. Preserve relationships between entities exactly as described. Do not confuse,
    merge, or substitute related concepts, roles, hierarchy levels, or responsibilities.
 5. When the source explicitly defines a label or role, preserve that exact mapping.
-   Do not infer a definition from a nearby related term. For node-list keys, if the
-   retrieved context states that HOST defines a NET host and ZONE defines a ZONE host,
-   preserve those mappings exactly; never substitute one for the other.
+   Do not infer a definition from a nearby related term.
 6. Do not treat assumptions or technical terms in the user's question as evidence.
    If the question presupposes a mechanism or fact that the retrieved context does not
    explicitly establish, say that the documents do not specify it instead of inferring it.
@@ -60,7 +58,11 @@ def build_context(results):
     return "\n\n---\n\n".join(context_parts)
 
 
-def build_messages(question, results):
+TEXT_USER_INSTRUCTION = """Answer using only the retrieved context. Add the reference number(s) for the
+supporting chunk(s) after every factual paragraph. Do not invent references."""
+
+
+def build_messages(question, results, system_prompt=SYSTEM_PROMPT, instruction=TEXT_USER_INSTRUCTION):
     """Return the chat messages sent to the generation model."""
     context = build_context(results)
 
@@ -71,10 +73,9 @@ def build_messages(question, results):
 User question:
 {question}
 
-Answer using only the retrieved context. Add the reference number(s) for the
-supporting chunk(s) after every factual paragraph. Do not invent references."""
+{instruction}"""
 
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]

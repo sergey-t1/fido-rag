@@ -1,3 +1,4 @@
+import json
 import unittest
 
 import generation
@@ -134,6 +135,46 @@ class GenerationResultTests(unittest.TestCase):
         )
 
         self.assertTrue(result.context_limit_reached)
+
+
+class StructuredGenerationTests(unittest.TestCase):
+    def payload(self, content):
+        return dict(OLLAMA_PAYLOAD, message={"role": "assistant", "content": content})
+
+    def test_json_format_sends_the_schema_and_structured_prompt(self):
+        content = json.dumps({"answerable": True, "paragraphs": [{"text": "A zone is a vast area.", "sources": [1]}], "conflicts": []})
+        post = FakePost(self.payload(content))
+
+        result = generation.generate_answer("What is a zone?", make_results(), post=post, answer_format="json")
+
+        body = post.calls[0]["json"]
+        self.assertEqual(body["format"]["properties"]["paragraphs"]["items"]["properties"]["sources"]["items"]["enum"], [1])
+        self.assertIn('"sources"', body["messages"][0]["content"])
+        self.assertEqual(result.raw_output, content)
+        self.assertEqual(result.raw_answer, "A zone is a vast area. [1]")
+        self.assertIn("(Sources: book.pdf, p. 63)", result.answer)
+        self.assertIsNone(result.format_error)
+        self.assertEqual(result.answer_format, "json")
+
+    def test_text_format_sends_no_schema(self):
+        post = FakePost(OLLAMA_PAYLOAD)
+
+        result = generation.generate_answer("What is a zone?", make_results(), post=post)
+
+        self.assertNotIn("format", post.calls[0]["json"])
+        self.assertEqual(result.raw_output, result.raw_answer)
+
+    def test_invalid_structured_output_is_recorded_not_hidden(self):
+        post = FakePost(self.payload('{"answerable": tru'))
+
+        result = generation.generate_answer("What is a zone?", make_results(), post=post, answer_format="json")
+
+        self.assertIn("not valid JSON", result.format_error)
+        self.assertEqual(result.raw_answer, '{"answerable": tru')
+
+    def test_unknown_format_is_rejected(self):
+        with self.assertRaises(ValueError):
+            generation.generate_answer("q", make_results(), post=FakePost(OLLAMA_PAYLOAD), answer_format="xml")
 
 
 if __name__ == "__main__":

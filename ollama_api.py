@@ -6,6 +6,9 @@ import re
 OLLAMA_URL = "http://localhost:11434"
 OLLAMA_CHAT_URL = f"{OLLAMA_URL}/api/chat"
 REQUEST_TIMEOUT_SECONDS = 180
+# One retry covers a model that is still loading or a machine that is briefly busy.
+# Calls are deterministic (temperature 0, fixed seed), so a retry cannot change the answer.
+REQUEST_RETRIES = 1
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 
@@ -37,3 +40,15 @@ def think_value(setting, capabilities):
 def strip_thinking(text):
     """Remove <think>...</think> blocks that some models put in the answer text."""
     return _THINK_BLOCK.sub("", text or "").strip()
+
+
+def post_with_retry(post, url, json, timeout=REQUEST_TIMEOUT_SECONDS, retries=REQUEST_RETRIES):
+    """Call `post`, retrying on a timeout or a dropped connection; other errors are raised."""
+    import requests
+
+    for attempt in range(retries + 1):
+        try:
+            return post(url, json=json, timeout=timeout)
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            if attempt == retries:
+                raise
