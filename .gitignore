@@ -6,8 +6,7 @@ __pycache__/
 
 # Local source corpus and generated index artifacts
 data/*.pdf
-storage/index.faiss
-storage/chunks.json
+storage/
 
 # macOS metadata
 .DS_Store
@@ -17,3 +16,6 @@ PROJECT_STORY.txt
 
 # Local evaluation run records
 eval_results/
+
+# Query traces written by rag.py and the MCP server
+logs/
