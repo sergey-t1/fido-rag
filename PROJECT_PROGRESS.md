@@ -226,7 +226,21 @@ Related documents:
   - Fact score 82.7% vs 83.8%, multi-page 59% vs 70%; faithfulness on the 27 cases judged in both runs 93% vs 97%.
   - Changing one prompt line changed the answers in 10 of 33 cases in both directions. Greedy decoding is repeatable for a fixed prompt but sensitive to any edit, so with 30 questions a difference of a few points is noise.
   - Three faithfulness checks timed out because the machine was busy (median generation 14 s instead of 10 s, up to 94 s). Calls to Ollama are now retried once on a timeout or dropped connection; they are deterministic, so a retry cannot change a result.
-  - *Pending:* the `json` run.
+- **Result, `json` format** (same retrieval, same model):
+
+  | | Text | JSON |
+  |---|---|---|
+  | Answers with every paragraph cited | 16/30 | **29/29** |
+  | Faithfulness | 93% | **98%** |
+  | Abstention matched | 31/33 | **32/33** |
+  | Fact score | **83%** | 73% |
+  | Invalid structured output | – | 0 |
+  | Median generation time | 14 s (busy machine) | 9.6 s |
+
+  - The schema does what the prompt could not: every paragraph is cited, there are no uncited lead-ins, and q29 is declined cleanly instead of a refusal followed by cited facts.
+  - The cost is completeness: answers became terse sentences (q09, q13, q15 dropped from 1.0 to 0.5), and q32 was declined as unanswerable instead of correcting its false premise.
+  - The `conflicts` field was never used: the 4B model does not notice that q27 and q28 have conflicting figures, with or without a place to report them.
+- **Next:** one revision of the JSON prompt (paragraphs of two to four sentences with conditions and examples; `answerable` stays true when the chunks contradict the question). If the fact score does not come back to about 80%, `text` stays the default and `json` stays an option, the choice between completeness and traceability documented.
 
 ---
 
