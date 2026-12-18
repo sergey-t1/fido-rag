@@ -259,7 +259,7 @@ Related documents:
   - `generation.serving_generate()` binds the model and `DEFAULT_THINK = "off"` (sent only to models that report thinking); the CLI and the MCP server both use it.
   - An empty answer is an error (`EmptyAnswerError`, traced with `done_reason` and token count), never an answer.
   - The MCP server uses SDK 2.x, pinned `mcp>=2,<3`; a test builds it on the installed SDK in CI.
-- **Result:** 165 unit tests. Lesson: an evaluation covers only the configuration it ran; serving code must share it, and a test now pins that.
+- **Result:** 165 unit tests. Re-checked in MCP Inspector: `search_documentation` returns ranked passages with pages, `answer_question` returns a cited answer. Lesson: an evaluation covers only the configuration it ran; serving code must share it, and a test now pins that.
 
 ---
 
@@ -274,5 +274,4 @@ Related documents:
 
 ## Next steps
 
-1. Re-check `answer_question` from MCP Inspector after the think fix (`search_documentation` already works there).
-2. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.
+1. Retrieval: de-duplication and reranking only if later runs show retrieval misses again.
