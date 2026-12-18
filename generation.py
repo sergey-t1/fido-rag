@@ -9,10 +9,11 @@ to sampling noise.
 """
 
 from dataclasses import dataclass
+from functools import partial
 
 from citation_validation import render_evidence_references
 from generation_context import build_messages
-from ollama_api import OLLAMA_CHAT_URL, post_with_retry, strip_thinking
+from ollama_api import OLLAMA_CHAT_URL, model_capabilities, post_with_retry, strip_thinking, think_value
 from structured_answer import (
     STRUCTURED_SYSTEM_PROMPT,
     STRUCTURED_USER_INSTRUCTION,
@@ -65,6 +66,21 @@ class Generation:
         """
         limit = self.options.get("num_ctx")
         return bool(limit and self.prompt_tokens and self.prompt_tokens >= limit)
+
+
+DEFAULT_THINK = "off"  # the setting every benchmark run used (evaluate_generation.py --think off)
+
+
+def serving_generate(model=GENERATION_MODEL, think=DEFAULT_THINK, post=None):
+    """generate_answer bound to the model and thinking setting the benchmarks measured.
+
+    Ollama turns thinking on by default for models that support it. A thinking model can then
+    spend the whole num_predict budget reasoning and return no answer, so the CLI and the MCP
+    server must not rely on that default. `think` is only sent to models that report the
+    capability (see ollama_api.think_value); the capability lookup happens once, here.
+    """
+    value = think_value(think, model_capabilities(model, post=post))
+    return partial(generate_answer, model=model, think=value)
 
 
 def generate_answer(question, results, post=None, model=GENERATION_MODEL, think=None,

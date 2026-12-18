@@ -1,3 +1,4 @@
+from dataclasses import replace
 import unittest
 from unittest.mock import Mock
 
@@ -37,6 +38,17 @@ class AnswerTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             rag.answer("q", retriever, generate=Mock(side_effect=TimeoutError("slow")), log=log)
         self.assertEqual(log.call_args.args[0]["error"], "TimeoutError: slow")
+
+    def test_empty_answer_is_an_error_not_an_answer(self):
+        retriever = Mock()
+        retriever.search.return_value = make_results()
+        empty = replace(make_generation(), answer="", raw_answer="", done_reason="length", completion_tokens=1024)
+        log = Mock()
+
+        with self.assertRaises(rag.EmptyAnswerError) as raised:
+            rag.answer("q", retriever, generate=Mock(return_value=empty), log=log)
+        self.assertIn("done_reason=length", str(raised.exception))
+        self.assertIn("EmptyAnswerError", log.call_args.args[0]["error"])
 
 
 if __name__ == "__main__":

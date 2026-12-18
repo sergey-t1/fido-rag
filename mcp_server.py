@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 
 from citation_validation import is_abstention
-from generation import generate_answer
+from generation import generate_answer, serving_generate
 import rag
 from retrieval import DEFAULT_MODE, TOP_K, load_retriever
 
@@ -72,8 +72,8 @@ def grounded_answer(retriever, question, generate=generate_answer, log=None):
     }
 
 
-def build_server(retriever):
-    """Register the tools on an MCP server (MCP Python SDK 2.x) bound to `retriever`."""
+def build_server(retriever, generate=generate_answer):
+    """Register the tools on an MCP server (MCP Python SDK 2.x) bound to `retriever` and `generate`."""
     from mcp.server.mcpserver import MCPServer
 
     server = MCPServer(SERVER_NAME, version=SERVER_VERSION, instructions=INSTRUCTIONS)
@@ -89,7 +89,7 @@ def build_server(retriever):
         """Answer a question using only the documentation. Returns the answer with page citations,
         whether the assistant declined (documents do not cover the question), the citation check
         status and the cited pages."""
-        return grounded_answer(retriever, question)
+        return grounded_answer(retriever, question, generate=generate)
 
     return server
 
@@ -98,7 +98,7 @@ def main():
     # MCP clients start servers from their own working directory; the index and logs
     # are relative to the repository.
     os.chdir(Path(__file__).resolve().parent)
-    build_server(load_retriever()).run(transport="stdio")
+    build_server(load_retriever(), generate=serving_generate()).run(transport="stdio")
 
 
 if __name__ == "__main__":

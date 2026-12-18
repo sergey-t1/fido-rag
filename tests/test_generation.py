@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import Mock
 
 import generation
 from generation_context import build_messages
@@ -175,6 +176,29 @@ class StructuredGenerationTests(unittest.TestCase):
     def test_unknown_format_is_rejected(self):
         with self.assertRaises(ValueError):
             generation.generate_answer("q", make_results(), post=FakePost(OLLAMA_PAYLOAD), answer_format="xml")
+
+
+class ServingGenerateTests(unittest.TestCase):
+    """The CLI and the MCP server must call the model the way the benchmarks did."""
+
+    @staticmethod
+    def show_reply(capabilities):
+        response = Mock()
+        response.json.return_value = {"capabilities": capabilities}
+        return Mock(return_value=response)
+
+    def test_thinking_is_turned_off_for_models_that_think_by_default(self):
+        generate = generation.serving_generate(model="qwen3.5:4b", post=self.show_reply(["completion", "thinking"]))
+
+        self.assertEqual(generate.keywords, {"model": "qwen3.5:4b", "think": False})
+
+    def test_think_field_is_left_out_for_models_without_thinking(self):
+        generate = generation.serving_generate(model="m", post=self.show_reply(["completion"]))
+
+        self.assertIsNone(generate.keywords["think"])
+
+    def test_default_matches_the_benchmark_setting(self):
+        self.assertEqual(generation.DEFAULT_THINK, "off")
 
 
 if __name__ == "__main__":
