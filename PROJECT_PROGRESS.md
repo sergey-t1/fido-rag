@@ -261,6 +261,14 @@ Related documents:
   - The MCP server uses SDK 2.x, pinned `mcp>=2,<3`; a test builds it on the installed SDK in CI.
 - **Result:** 165 unit tests. Re-checked in MCP Inspector: `search_documentation` returns ranked passages with pages, `answer_question` returns a cited answer. Lesson: an evaluation covers only the configuration it ran; serving code must share it, and a test now pins that.
 
+### 25. Rules and hooks for the coding agent (2026-12-18)
+- **Problem:** The project is built with an AI coding agent, but its rules lived only in conversations. An agent can quietly "fix" a failing score by editing the golden set, start a 30-minute LLM evaluation on a laptop, or leave tests broken after an edit.
+- **Decision:**
+  - `CLAUDE.md`: what the project is, its rules (local models only, measure before deciding, log decisions, the benchmark is not training data, serve what was measured, the user runs heavy jobs), commands and conventions.
+  - Hooks in `.claude/settings.json`, as plain Python scripts with unit tests: `guard.py` blocks edits to `generation_golden_set.json`, `storage/`, `logs/`, `eval_results/` and `.env`, and blocks starting `evaluate_generation.py` (reading it or running its tests stays allowed); `run_tests.py` runs the unit tests after every Python edit and shows failures to the agent.
+  - The rules that matter most are enforced by code, not only written down.
+- **Result:** 173 unit tests. Checked end to end: the golden-set edit and the evaluation run are refused with a reason, and a broken edit returns the failing tests.
+
 ---
 
 ## Known issues

@@ -97,6 +97,10 @@ The agent then gets `search_documentation(query, top_k)` for source passages wit
 | Text answers by default, JSON optional | JSON cites every paragraph but answers less completely on a 4B model | 29/29 cited, 98% faithful, but 76% vs 83% facts (decision 22) |
 | No prompt text from the benchmark | A prompt that names benchmark answers only scores well on the benchmark | Contract test over all golden-set terms (decision 22) |
 
+## Working on it with Claude Code
+
+The repository is set up for an AI coding agent. `CLAUDE.md` states the project's rules (local models only, decisions by measurement, the benchmark is not to be tuned). Hooks in `.claude/settings.json` enforce the ones that matter most: the agent cannot edit the golden set or generated directories, cannot start the long LLM evaluation on its own, and sees the unit test results after every Python edit.
+
 ## Limitations
 
 - A 4B model does not notice conflicting figures in its sources (golden cases q27, q28), even with a dedicated field for them.
@@ -116,6 +120,7 @@ The agent then gets `search_documentation(query, top_k)` for source passages wit
 | `evaluate_retrieval.py`, `evaluate_generation.py`, `judge.py` | Evaluation and LLM judge |
 | `generation_golden_set.json` | The 33 evaluation cases |
 | `PROJECT_PROGRESS.md` | Decision log: problem → decision → measured result |
+| `CLAUDE.md`, `.claude/` | Rules and hooks for Claude Code working in this repository |
 | `docs/` | Audit and result tables |
 
 [Ollama]: https://ollama.com
